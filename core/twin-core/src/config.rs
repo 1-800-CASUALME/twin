@@ -90,6 +90,6 @@ mod tests {
     fn peer_path_joins_home() {
         let mut c = Config::default();
         c.peer = Some(PeerConfig { home: "/home/asim/".into(), ..Default::default() });
-        assert_eq!(c.peer_path("wagt").unwrap(), "/home/asim/wagt");
+        assert_eq!(c.peer_path("proj").unwrap(), "/home/asim/proj");
     }
 }

@@ -73,7 +73,7 @@ Every command prints one JSON object per line, so the apps and any script can dr
 | Dotfiles | chezmoi | source repo at `~/.twin/dotfiles` synced peer to peer; Mac-only configs skipped on Linux |
 | Shell history | atuin | server self-hosted on the desktop when its atuin build can run one, else the hosted encrypted sync |
 | Terminal | tmux-resurrect | saved layouts synced with home paths rewritten; `twin attach` opens the shared `main` session over Eternal Terminal or SSH |
-| Folders | rsync | newest wins, loser kept as a `.twin-conflict-*` copy; build dirs ignored |
+| Folders | rsync | the home-relative folders listed in `~/.twin/config.toml` as `folders = ["Notes"]` (none by default); newest wins, loser kept as a `.twin-conflict-*` copy; build dirs ignored |
 
 Twin never deletes a user file, never force-pushes, and never touches `~/.claude` outside `projects/`.
 

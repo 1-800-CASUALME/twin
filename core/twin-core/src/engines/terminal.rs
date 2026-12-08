@@ -89,12 +89,12 @@ mod tests {
     fn localize_rewrites_home_and_points_last() {
         let d = tempfile::tempdir().unwrap();
         let f = d.path().join("tmux_resurrect_20260101T000000.txt");
-        std::fs::write(&f, "pane\tmain\t0\t:\t0\t:zsh\t1\t:*\t0\t:/home/asim/wagt\t1\tzsh\t:\n").unwrap();
+        std::fs::write(&f, "pane\tmain\t0\t:\t0\t:zsh\t1\t:*\t0\t:/home/asim/proj\t1\tzsh\t:\n").unwrap();
         let n = localize(d.path(), "/home/asim").unwrap();
         assert_eq!(n, 1);
         let s = std::fs::read_to_string(&f).unwrap();
         assert!(s.contains(&paths::home().to_string_lossy().to_string()));
-        assert!(!s.contains("/home/asim/wagt"));
+        assert!(!s.contains("/home/asim/proj"));
         assert!(d.path().join("last").exists());
     }
 }

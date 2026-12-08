@@ -67,7 +67,7 @@ Event stream (one JSON object per line)
 {"ev":"step","id":"claude","state":"running","msg":"comparing 1,204 files"}
 {"ev":"progress","id":"claude","done":812,"total":1204,"bytes":533000000}
 {"ev":"step","id":"claude","state":"ok","msg":"42 sessions to Linux, 3 to Mac"}
-{"ev":"conflict","id":"folders","path":"Sanada/notes.md","kept":"both"}
+{"ev":"conflict","id":"folders","path":"Notes/todo.md","kept":"both"}
 {"ev":"done","ok":true}
 ```
 
@@ -249,8 +249,8 @@ never deletes user data without leaving a conflict copy.
 
 ### 5.6 Folders
 
-- Non-repo folders the user adds. Seeded with `~/Sanada` and
-  `~/NabdaTech`. rsync both ways, newest wins, loser kept as a
+- Non-repo folders the user lists under `folders` in
+  `~/.twin/config.toml` (no defaults). rsync both ways, newest wins, loser kept as a
   `.twin-conflict-*` copy. Default ignore list: `node_modules`, `.venv`,
   `target`, `dist`, `.next`, `__pycache__`, `.DS_Store`.
 - Never allowed to contain a `.git` directory. If one is found, the folder
