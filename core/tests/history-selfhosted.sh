@@ -79,15 +79,17 @@ grep -q "^sync_address = \"http://127.0.0.1:$TWIN_ATUIN_PORT\"" "$B/.config/atui
 grep -q '^open_registration = false' "$B/.config/atuin/server.toml" || fail "registration left open"
 [ "$(stat -c %a "$A/.twin/state/atuin.json" 2>/dev/null || stat -f %Lp "$A/.twin/state/atuin.json")" = 600 ] || fail "account file is not 0600"
 
-# History from A reached B through the hub.
-HOME="$B" atuin search --cmd-only twin-marker-from-A | grep -q twin-marker-from-A || fail "A's history is not on B"
+# History from A reached B through the hub. (`atuin search` wants a shell session id; Twin's
+# own atuin calls, import and sync, don't.)
+search() { HOME="$1" ATUIN_SESSION=twin-test atuin search --cmd-only "$2"; }
+search "$B" twin-marker-from-A | grep -q twin-marker-from-A || fail "A's history is not on B"
 
 # Second sync: same account, no new registration, still ok.
 before=$(cat "$A/.twin/state/atuin.json")
 HOME="$A" "$TWIN" sync history | tee "$T/out2.jsonl"
 grep -q '"id":"history","state":"ok"' "$T/out2.jsonl" || fail "second sync is not ok"
 [ "$(cat "$A/.twin/state/atuin.json")" = "$before" ] || fail "second sync replaced the account"
-HOME="$A" atuin search --cmd-only twin-marker-from-B | grep -q twin-marker-from-B || fail "B's history is not on A"
+search "$A" twin-marker-from-B | grep -q twin-marker-from-B || fail "B's history is not on A"
 
 # Nobody else can sign up on the hub.
 mkdir -p "$C/.config/atuin"
