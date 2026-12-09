@@ -43,7 +43,9 @@ ln -s "$(brew --prefix)/opt/twin/Twin.app" /Applications/Twin.app
 ```
 
 This builds Twin on your Mac from source, which takes a few minutes and needs the Xcode Command
-Line Tools (`xcode-select --install`) and macOS 15 or later. It builds rather than downloads
+Line Tools (`xcode-select --install`) and macOS 15 or later. Homebrew installs Rust to build it
+(a large download, as Homebrew's Rust brings LLVM); `brew autoremove` removes it afterwards if
+nothing else needs it. It builds rather than downloads
 because Twin is not signed with an Apple Developer ID or notarised: macOS blocks a downloaded app
 like that, and Homebrew no longer offers a way around it. An app built on your own Mac
 was never downloaded, so macOS runs it. The second line puts Twin in Applications; the link

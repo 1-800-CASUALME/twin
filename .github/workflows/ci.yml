@@ -99,13 +99,14 @@ jobs:
           formula="$(brew --repository)/Library/Taps/local/homebrew-twinci/Formula/twin.rb"
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' core/Cargo.toml)
           URL="file://$RUNNER_TEMP/twin-src.tar.gz" SHA="$sha" VERSION="$version" perl -pe '
-            s{^  url .*}{  url "$ENV{URL}"};
-            s{^  sha256 .*}{  sha256 "$ENV{SHA}"\n  version "$ENV{VERSION}"};
+            s{^  url .*}{  url "$ENV{URL}"\n  version "$ENV{VERSION}"};
+            s{^  sha256 .*}{  sha256 "$ENV{SHA}"};
           ' packaging/homebrew/twin.rb > "$formula"
           cat "$formula" | head -20
-          brew install --build-from-source --verbose local/twinci/twin
+          # No bottle exists, so a plain install builds from source, as it will for users.
+          brew install --verbose local/twinci/twin
           brew test local/twinci/twin
-          brew audit --formula local/twinci/twin || true
+          brew audit --strict --formula local/twinci/twin
 
   arch:
     name: Arch package (makepkg)

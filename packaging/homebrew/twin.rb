@@ -9,7 +9,7 @@
 # The source of truth is packaging/homebrew/twin.rb in the Twin repo; CI builds and tests it
 # there. The copy in 1-800-CASUALME/homebrew-tap pins a release.
 class Twin < Formula
-  desc "Keep a Mac and a Linux workstation in sync: Claude Code, repos, dotfiles, history"
+  desc "Keep a Mac and a Linux workstation in sync: Claude Code, repos, dotfiles"
   homepage "https://github.com/1-800-CASUALME/twin"
   url "https://github.com/1-800-CASUALME/twin/archive/refs/tags/v0.2.0.tar.gz"
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
@@ -41,6 +41,9 @@ class Twin < Formula
         ln -s #{opt_prefix}/Twin.app /Applications/Twin.app
       The link follows upgrades. Install Twin on the Linux machine too, then
       open it on both and pair.
+
+      Rust was installed to build Twin. If nothing else needs it,
+      `brew autoremove` takes it away again.
     EOS
   end
 
