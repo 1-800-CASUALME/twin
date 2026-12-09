@@ -1,0 +1,27 @@
+#!/bin/sh
+# Opens Twin's terminal app in its own floating window.
+#
+# Omarchy floats any window whose class (app id) is TUI.float, and has since Omarchy 2, so this
+# needs no Hyprland rules of its own. Other desktops get an ordinary terminal window.
+here="$(dirname "$(readlink -f "$0")")"
+tui="$here/twin-tui"
+[ -x "$tui" ] || tui="twin-tui"
+id="TUI.float"
+
+if command -v omarchy-launch-tui >/dev/null 2>&1; then
+  exec omarchy-launch-tui --app-id="$id" --title=Twin "$tui" "$@"
+fi
+if command -v xdg-terminal-exec >/dev/null 2>&1; then
+  exec xdg-terminal-exec --app-id="$id" --title=Twin -e "$tui" "$@"
+fi
+for t in ${TERMINAL:-} alacritty ghostty kitty foot; do
+  command -v "$t" >/dev/null 2>&1 || continue
+  case "$(basename "$t")" in
+    alacritty) exec "$t" --class "$id" --title Twin -e "$tui" "$@" ;;
+    ghostty) exec "$t" --class="$id" --title=Twin -e "$tui" "$@" ;;
+    kitty) exec "$t" --class "$id" --title Twin "$tui" "$@" ;;
+    foot) exec "$t" --app-id "$id" --title Twin "$tui" "$@" ;;
+  esac
+done
+# No terminal we know: run in this one.
+exec "$tui" "$@"

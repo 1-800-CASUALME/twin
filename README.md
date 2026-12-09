@@ -1,60 +1,119 @@
 # Twin
 
-Keep two workstations in sync. One button to connect, one to diagnose, one to sync.
+Two machines. One workspace.
 
-Twin pairs a Mac laptop with a Linux desktop over the LAN and keeps your Claude Code
-sessions, git repos, dotfiles, shell history, tmux layouts, and chosen folders in sync,
-in both directions. It looks native on each side: SwiftUI on macOS, a themed terminal UI
-on Omarchy.
+Twin pairs a Mac with a Linux desktop (built for [Omarchy](https://omarchy.org), works on any
+Arch) and keeps your Claude Code sessions, git repos, dotfiles, shell history, tmux layouts and
+chosen folders the same on both, in both directions. It is an installer, not a dashboard: six
+steps (Welcome, Connect, Diagnose, Choose, Sync, Done), then it gets out of the way. It looks
+native on each side: SwiftUI on the Mac, a terminal app on Omarchy that takes on your theme.
+
+## What it does
+
+- **Connect.** Both machines find each other on the local network. You compare a 6-digit code
+  on both screens and confirm, and they swap SSH keys. Nothing goes through a server.
+- **Diagnose.** Twin checks SSH, rsync, git, tmux, atuin, chezmoi, Claude Code and disk space on
+  both machines, and fixes what it can (Homebrew on the Mac, pacman on Linux).
+- **Sync.** You pick what to sync, down to single repos and projects. Then:
+
+| Item | How | Rule |
+|---|---|---|
+| Claude Code sessions | rsync over SSH | Project folders are matched across home paths (`/Users/you/x` ↔ `/home/you/x`). Transcripts: the longer file wins. Memory: the newer file wins and the other is kept as `.twin-conflict-*` |
+| Git repos | git | Fetch, then push, fast-forward or rebase. Auto-commit is opt-in per repo. Never force-pushes; refuses anything unsafe. A repo with no remote gets a bare repo on the Linux machine |
+| Dotfiles | chezmoi | One source repo at `~/.twin/dotfiles`, synced between the machines. Mac-only config stays on the Mac |
+| Shell history | atuin | A sync server on the Linux machine when `atuin-server` is installed there, otherwise atuin's hosted sync. Both are end-to-end encrypted |
+| Terminal | tmux-resurrect | Saved layouts, with home paths rewritten. `twin attach` opens the shared `main` session on the other machine (over Eternal Terminal if installed, else SSH) |
+| Folders | rsync | Only the folders you list in `~/.twin/config.toml`, as `folders = ["Notes"]`. None by default. Newest wins, and the other copy is kept as `.twin-conflict-*` |
+
+Twin never deletes your files, never force-pushes, and never touches `~/.claude` outside
+`projects/`. It can sync every 15 minutes in the background (a launchd agent on the Mac, a
+systemd timer on Linux).
 
 ## Install
 
-macOS (recommended, avoids the Gatekeeper warning):
+Install Twin on both machines, the same version on each.
 
-```
-curl -fsSL https://raw.githubusercontent.com/1-800-CASUALME/twin/main/install-mac.sh | bash
-```
+### Mac
 
-Or with Homebrew:
+With [Homebrew](https://brew.sh):
 
-```
-brew tap 1-800-CASUALME/twin https://github.com/1-800-CASUALME/twin
-brew install --cask --no-quarantine twin
+```sh
+brew install 1-800-CASUALME/tap/twin
+ln -s "$(brew --prefix)/opt/twin/Twin.app" /Applications/Twin.app
 ```
 
-Or download `Twin-macos.dmg` from the latest release and drag Twin onto Applications.
-The app is ad-hoc signed, not notarized, so macOS will say it "could not verify" it:
-right-click Twin.app, choose Open, and confirm once. The installer script clears that flag for you.
-Twin links the `twin` command into `~/.local/bin` on first launch.
+This builds Twin on your Mac from source, which takes a few minutes and needs the Xcode Command
+Line Tools (`xcode-select --install`) and macOS 15 or later. It builds rather than downloads
+because Twin is not signed with an Apple Developer ID or notarised: macOS blocks a downloaded app
+like that, and Homebrew no longer offers a way around it. An app built on your own Mac
+was never downloaded, so macOS runs it. The second line puts Twin in Applications; the link
+follows upgrades (`brew upgrade twin`). Installing by the full name trusts that one formula only
+([tap trust](https://docs.brew.sh/Tap-Trust)).
 
-Omarchy / Arch:
+Without Homebrew, download `Twin-macos.dmg` from the
+[latest release](https://github.com/1-800-CASUALME/twin/releases/latest) and drag Twin onto
+Applications. The first time you open it, macOS will say it cannot verify the app. Open
+System Settings › Privacy & Security, scroll down and click **Open Anyway** next to Twin.
+[`install-mac.sh`](install-mac.sh) does the same download and clears the quarantine flag for you;
+read it before you pipe it into a shell.
 
-```
+Either way, Twin links the `twin` command into `~/.local/bin` the first time it opens, so the
+other machine can reach it over SSH.
+
+### Omarchy and Arch
+
+```sh
 curl -fsSL https://raw.githubusercontent.com/1-800-CASUALME/twin/main/install.sh | bash
 ```
 
-That installs `twin` and `twin-tui`, adds a floating Twin entry to the launcher, and enables sshd.
+It installs `twin`, `twin-tui` and `twin-launch` into `~/.local/bin`, adds Twin to the app
+launcher, installs git, rsync, tmux and openssh, enables sshd, and opens Twin's ports in ufw if
+you use it. Read [`install.sh`](install.sh) first if you like; it asks for sudo for pacman,
+systemctl and ufw.
 
-From source:
+Or from the AUR, as `twin-sync` (the name `twin` is taken by an older window manager):
 
+```sh
+yay -S twin-sync
 ```
-cd core  && cargo install --path twin      # the CLI, both machines
-cd linux && cargo install --path .         # the Omarchy UI
-cd mac   && ./build.sh                     # Twin.app in mac/build/
+
+For shell history through your own machine, also install the server there:
+`sudo pacman -S atuin atuin-server`. Twin sets it up and runs it.
+
+### From source
+
+```sh
+cd core  && cargo install --locked --path twin   # the twin command, both machines
+cd linux && cargo install --locked --path .      # the terminal app
+cd mac   && ./build.sh                           # Twin.app in mac/build/
 ```
+
+## First run
+
+1. Open Twin on both machines: the app on the Mac, **Twin** in the Omarchy launcher (or
+   `twin-launch`).
+2. **Connect**: press Find on either one, pick the other machine, and confirm when both screens
+   show the same code.
+3. **Diagnose**: fix anything red. Twin needs SSH on both: on the Mac, turn on System Settings ›
+   General › Sharing › Remote Login; on Linux, sshd (the installer enables it).
+4. **Choose** what to sync, then **Sync**.
+
+Both machines need to be on the same network. Away from home, put both on
+[Tailscale](https://tailscale.com/kb/1017/install). Twin uses ports 22 (SSH), 7423 (pairing),
+8888 (the history server) and 2022 (Eternal Terminal).
 
 ## Use it from the terminal
 
 On the other machine:
 
-```
+```sh
 twin daemon
 ```
 
 On this one:
 
-```
-twin pair          # shows a 6-digit code on both screens, confirm on both
+```sh
+twin pair          # shows a 6-digit code on both screens; confirm on both
 twin diagnose      # checks both machines
 twin inventory     # what can be synced, with sizes
 twin sync --all    # or: twin sync claude git dotfiles history terminal folders
@@ -62,42 +121,64 @@ twin attach        # a persistent tmux session on the other machine
 twin schedule on   # background sync every 15 minutes
 ```
 
-Every command prints one JSON object per line, so the apps and any script can drive it.
+Every command prints one JSON object per line, so the apps and your own scripts can drive it.
 
-## What syncs and how
+## What Twin changes on your machines
 
-| Item | Engine | Rule |
-|---|---|---|
-| Claude sessions | rsync over SSH | project folders mapped between home paths; transcripts: longer file wins; memory: newer wins, loser kept as `.twin-conflict-*` |
-| Git repos | git-sync algorithm | commit (opt-in), fetch, push / fast-forward / rebase; refuses anything unsafe; repos without a remote get a bare repo on the desktop |
-| Dotfiles | chezmoi | source repo at `~/.twin/dotfiles` synced peer to peer; Mac-only configs skipped on Linux |
-| Shell history | atuin | server self-hosted on the desktop when its atuin build can run one, else the hosted encrypted sync |
-| Terminal | tmux-resurrect | saved layouts synced with home paths rewritten; `twin attach` opens the shared `main` session over Eternal Terminal or SSH |
-| Folders | rsync | the home-relative folders listed in `~/.twin/config.toml` as `folders = ["Notes"]` (none by default); newest wins, loser kept as a `.twin-conflict-*` copy; build dirs ignored |
+- `~/.twin/`: its config, an SSH key pair used only for Twin, logs (passwords and keys are
+  masked) and state.
+- `~/.ssh/config`: one block between `# BEGIN twin` and `# END twin`, for the host alias
+  `twin-peer`.
+- `~/.ssh/authorized_keys`: the other machine's Twin key, one line.
+- For history: atuin's `config.toml` (the sync settings at the top) and, on the Linux machine,
+  `server.toml` and a systemd user service. The server listens on the network so the Mac can
+  reach it, and Twin closes registration after creating its one account.
+- With background sync on: a launchd agent (`com.asim.twin.sync`) or a systemd user timer
+  (`twin-sync.timer`).
 
-Twin never deletes a user file, never force-pushes, and never touches `~/.claude` outside `projects/`.
+## Free and Pro
 
-## Layout
+*This is a proposal, not something you can buy. Twin 0.2 has no accounts, licence checks or
+payments, and everything in this README stays free.*
+
+- **Free:** everything above, for two machines.
+- **Pro (proposed):** three or more machines; sync away from home through a relay, with no VPN
+  to set up; a hosted history server; and AI help with sync conflicts. It would be sold through
+  [Polar](https://polar.sh).
+
+## Repository
 
 ```
-core/     Rust: twin-core library + twin CLI
-mac/      SwiftUI app, built by mac/build.sh into Twin.app
-linux/    Omarchy terminal UI (ratatui), inherits the active theme
-Casks/    Homebrew cask
-docs/     design spec and implementation plans
+core/        Rust: the twin-core library and the twin command
+mac/         SwiftUI app; mac/build.sh assembles Twin.app
+linux/       terminal app (ratatui) and twin-launch
+design/      DESIGN.md's tokens, and the icon (design/icon.py draws it)
+packaging/   the Homebrew formula and the AUR PKGBUILD
+docs/        design spec and implementation plans
 ```
 
-## Release
-
-Tag `vX.Y.Z` and push. CI builds `twin-linux-{x86_64,aarch64}.tar.gz`, `Twin-macos.dmg`,
-and `Twin-macos.zip`, and attaches them to the GitHub release. The Mac build is ad-hoc signed, not notarized
-(that needs an Apple Developer account); `install-mac.sh` clears the quarantine flag so
-Gatekeeper does not block it.
+[DESIGN.md](DESIGN.md) describes how both apps look and behave. Read it before changing either.
 
 ## Develop
 
-```
+```sh
 cd core
-cargo test --workspace     # unit tests
-tests/two-homes.sh         # integration test with two fake homes on one machine
+cargo test --workspace           # unit tests
+tests/two-homes.sh               # Claude and Git engines, two fake homes on one machine
+tests/history-selfhosted.sh      # self-hosted history end to end (needs atuin and atuin-server)
+cd ../linux && cargo test        # the terminal app, rendered to a test backend
 ```
+
+CI runs all of these, builds Twin.app, builds and tests the Homebrew formula, builds the Arch
+package with makepkg, and audits both lockfiles against RustSec.
+
+## Release
+
+Tag `vX.Y.Z` and push the tag. The release workflow builds `twin-linux-{x86_64,aarch64}.tar.gz`,
+`Twin-macos.dmg` and `Twin-macos.zip` and attaches them to the GitHub release. It also fills in
+the source checksum for the Homebrew formula and the PKGBUILD (with its `.SRCINFO`) and attaches
+them to the run as the **packaging** artifact, ready for the tap and the AUR.
+
+## License
+
+MIT
