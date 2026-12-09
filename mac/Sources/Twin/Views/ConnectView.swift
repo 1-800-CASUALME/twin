@@ -7,8 +7,7 @@ struct ConnectView: View {
         VStack(spacing: 20) {
             Spacer(minLength: 8)
             if let p = state.paired {
-                SymbolIcon(name: "checkmark.circle.fill", size: 64)
-                    .foregroundStyle(.green)
+                SymbolIcon(name: "checkmark.circle.fill", size: 64, tint: .green)
                 Text("Connected to \(p.name)").font(.title2.weight(.semibold))
                 if !p.addr.isEmpty { Text(p.addr).font(.callout.monospaced()).foregroundStyle(.secondary) }
                 Button("Pair a different machine") { state.paired = nil }.buttonStyle(.link).font(.callout)
@@ -16,27 +15,29 @@ struct ConnectView: View {
                 SymbolIcon(name: "wifi", size: 56, pulse: state.busy)
                 Text("Find the other machine").font(.title2.weight(.semibold))
                 Text("Open Twin on both machines on the same network.").font(.callout).foregroundStyle(.secondary)
-                BigButton(title: state.busy ? "Looking…" : "Find", symbol: "magnifyingglass", busy: state.busy) {
+                BigButton(title: state.busy ? "Looking…" : "Find", symbol: "magnifyingglass", busy: state.busy, prominent: !state.canContinue) {
                     Task { await state.discover() }
                 }
                 if !state.peers.isEmpty {
                     VStack(spacing: 8) {
-                        ForEach(state.peers) { peer in
-                            Button { state.pair(peer) } label: {
+                        ForEach(state.peers) { machine in
+                            Button { state.pair(machine) } label: {
                                 HStack(spacing: 12) {
-                                    Image(systemName: peer.os == "linux" ? "desktopcomputer" : "laptopcomputer")
+                                    Image(systemName: machine.os == "linux" ? "desktopcomputer" : "laptopcomputer")
                                         .font(.title2).foregroundStyle(Color.accentColor).frame(width: 32)
+                                        .accessibilityHidden(true)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(peer.name).font(.headline)
-                                        Text("\(peer.os.capitalized) · \(peer.addr)").font(.caption).foregroundStyle(.secondary)
+                                        Text(machine.name).font(.headline)
+                                        Text("\(osName(machine.os)) · \(machine.addr)").font(.caption).foregroundStyle(.secondary)
                                     }
                                     Spacer()
-                                    if state.pairingPeer?.instance == peer.instance { ProgressView().controlSize(.small) }
-                                    else { Image(systemName: "chevron.right").foregroundStyle(.tertiary) }
+                                    if state.pairingPeer?.instance == machine.instance { ProgressView().controlSize(.small) }
+                                    else { Image(systemName: "chevron.forward").foregroundStyle(.tertiary).accessibilityHidden(true) }
                                 }
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Pair with \(machine.name)")
                             .card()
                         }
                     }

@@ -8,15 +8,15 @@ struct SyncView: View {
             HStack {
                 Text("Sync").font(.title2.weight(.semibold))
                 Spacer()
-                BigButton(title: state.synced ? "Sync again" : "Sync", symbol: "arrow.triangle.2.circlepath", busy: state.busy) {
+                BigButton(title: state.synced ? "Sync again" : "Sync", symbol: "arrow.triangle.2.circlepath", busy: state.busy,
+                          prominent: !state.canContinue, size: .regular) {
                     Task { await state.sync() }
                 }
-                .controlSize(.regular)
             }
             if state.stepStates.isEmpty && !state.busy {
                 Spacer()
                 SymbolIcon(name: "arrow.triangle.2.circlepath", size: 56)
-                Text("Ready. \(state.selectedItems.count) items selected.").foregroundStyle(.secondary)
+                Text(state.selectedItems.count == 1 ? "Ready. 1 item selected." : "Ready. \(state.selectedItems.count) items selected.").foregroundStyle(.secondary)
                 Spacer()
             } else {
                 ScrollView {
@@ -24,7 +24,7 @@ struct SyncView: View {
                         ForEach(state.selectedItems.sorted(), id: \.self) { id in ItemProgressRow(id: id) }
                         if !state.conflicts.isEmpty {
                             VStack(alignment: .leading, spacing: 4) {
-                                Label("\(state.conflicts.count) conflicts kept as copies", systemImage: "doc.on.doc").font(.headline)
+                                Label(state.conflicts.count == 1 ? "1 conflict kept as a copy" : "\(state.conflicts.count) conflicts kept as copies", systemImage: "doc.on.doc").font(.headline)
                                 ForEach(state.conflicts) { c in
                                     Text(c.path).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
                                 }
@@ -56,7 +56,7 @@ struct ItemProgressRow: View {
                     Text(st?.1 ?? "Waiting…").font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer()
-                StatusDot(state: st?.0 ?? .pending)
+                StatusGlyph(state: st?.0 ?? .pending)
             }
             if let pr, st?.0 == .running, pr.1 > 0 {
                 ProgressView(value: Double(pr.0), total: Double(pr.1))
@@ -65,7 +65,7 @@ struct ItemProgressRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(subSteps, id: \.key) { k, v in
                         HStack(spacing: 6) {
-                            StatusDot(state: v.0)
+                            StatusGlyph(state: v.0)
                             Text(String(k.dropFirst(id.count + 1))).font(.caption.monospaced())
                             Text(v.1).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }

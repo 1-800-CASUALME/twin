@@ -30,12 +30,15 @@ struct RootView: View {
                     Image(systemName: s.rawValue < state.step.rawValue ? "checkmark.circle.fill" : s.symbol)
                         .foregroundStyle(s.rawValue < state.step.rawValue ? .green : (s == state.step ? Color.accentColor : .secondary))
                         .frame(width: 18)
+                        .accessibilityHidden(true)
                     Text(s.title)
                         .foregroundStyle(s == state.step ? .primary : .secondary)
                         .fontWeight(s == state.step ? .semibold : .regular)
                 }
                 .padding(.vertical, 6).padding(.horizontal, 8)
                 .background(s == state.step ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(s.rawValue < state.step.rawValue ? "Done" : (s == state.step ? "Current step" : ""))
             }
             Spacer()
             if let p = state.paired {
@@ -60,18 +63,23 @@ struct RootView: View {
 
     private var bottomBar: some View {
         HStack {
-            if let e = state.error { ErrorBanner(text: e) { state.error = nil }.frame(maxWidth: 420) }
+            if let e = state.error {
+                MessageBanner(text: e, tone: .error) { state.error = nil }.frame(maxWidth: 420)
+            } else if let n = state.notice {
+                MessageBanner(text: n, tone: .notice) { state.notice = nil }.frame(maxWidth: 420)
+            }
             Spacer()
             if state.step != .welcome && state.step != .done {
                 Button("Back") { state.back() }.disabled(state.busy)
             }
             if state.step != .done {
-                Button("Continue") { state.next() }
+                // Prominent only once it can be used; until then the step's own action is.
+                let continueButton = Button("Continue") { state.next() }
                     .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
                     .disabled(!state.canContinue || state.busy)
+                if state.canContinue { continueButton.buttonStyle(.borderedProminent) } else { continueButton.buttonStyle(.bordered) }
             } else {
-                Button("Sync Again") { state.restart() }.buttonStyle(.borderedProminent)
+                Button("Sync again") { state.restart() }.buttonStyle(.borderedProminent)
             }
         }
         .padding(14)
