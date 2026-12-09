@@ -30,7 +30,7 @@ fn send(s: &mut TcpStream, m: &Msg) -> Result<()> {
 fn recv(r: &mut BufReader<TcpStream>) -> Result<Msg> {
     let mut line = String::new();
     if r.read_line(&mut line)? == 0 {
-        bail!("peer closed connection");
+        bail!("the other machine closed the connection");
     }
     Ok(serde_json::from_str(&line)?)
 }

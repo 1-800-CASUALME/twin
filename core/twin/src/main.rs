@@ -95,7 +95,11 @@ enum Cmd {
         peer_home: String,
     },
     #[command(hide = true)]
-    AtuinServerSetup,
+    AtuinServerSetup {
+        /// open while Twin registers its account, closed otherwise
+        #[arg(long, default_value = "closed", value_parser = ["open", "closed"])]
+        registration: String,
+    },
     #[command(hide = true)]
     AtuinClientConfig {
         #[arg(allow_hyphen_values = true)]
@@ -330,8 +334,8 @@ fn real_main(em: &dyn Emitter) -> Result<()> {
                 println!("{n}");
             }
         }
-        Cmd::AtuinServerSetup => {
-            println!("{}", engines::history::server_setup()?);
+        Cmd::AtuinServerSetup { registration } => {
+            println!("{}", engines::history::server_setup(registration == "open")?);
         }
         Cmd::AtuinClientConfig { sync_address } => {
             engines::history::client_config(&sync_address)?;
