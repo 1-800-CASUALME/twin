@@ -91,6 +91,18 @@ grep -q '"id":"history","state":"ok"' "$T/out2.jsonl" || fail "second sync is no
 [ "$(cat "$A/.twin/state/atuin.json")" = "$before" ] || fail "second sync replaced the account"
 search "$A" twin-marker-from-B | grep -q twin-marker-from-B || fail "B's history is not on A"
 
+# Upgrading from Twin 0.1, whose account file has no "server": one made on the hosted server
+# won't log in to the hub. Twin registers a new account there (the plain name is taken, so a
+# suffixed one) instead of stopping, and closes registration again.
+key=$(HOME="$A" atuin key)
+printf '{"username":"%s-twin-abc123","password":"not-on-this-server","key":"%s"}' "$USER" "$key" > "$A/.twin/state/atuin.json"
+HOME="$A" atuin logout >/dev/null 2>&1 || true
+HOME="$A" "$TWIN" sync history | tee "$T/out3.jsonl"
+grep -q '"id":"history","state":"ok"' "$T/out3.jsonl" || fail "sync with a 0.1 hosted account is not ok"
+grep -q '"server": *"self-hosted"' "$A/.twin/state/atuin.json" || fail "the 0.1 account was not replaced"
+grep -q '^open_registration = false' "$B/.config/atuin/server.toml" || fail "registration left open after replacing the account"
+search "$B" twin-marker-from-A | grep -q twin-marker-from-A || fail "history lost after replacing the account"
+
 # Nobody else can sign up on the hub.
 mkdir -p "$C/.config/atuin"
 printf 'sync_address = "http://127.0.0.1:%s"\n' "$TWIN_ATUIN_PORT" > "$C/.config/atuin/config.toml"

@@ -390,43 +390,82 @@ impl Engine for HistoryEngine {
         }
 
         // 3. One account, registered from here, its key shared with the other machine.
-        let acct = match account().filter(|a| a.server.is_empty() || a.server == server) {
-            Some(mut a) => {
-                if let Err(e) = login_here(&a) {
+        let mut existing = None;
+        if let Some(mut a) = account().filter(|a| a.server.is_empty() || a.server == server) {
+            match login_here(&a) {
+                Ok(()) => {
+                    if a.server.is_empty() {
+                        a.server = server.to_string();
+                        save_account(&a)?;
+                    }
+                    existing = Some(a);
+                }
+                // Twin 0.1 didn't record the server. An account it made on the hosted server
+                // won't log in to the hub's, so make a new one there instead.
+                Err(_) if a.server.is_empty() => {}
+                Err(e) => {
                     step(format!("{id}:account"), State::Warn, format!("{e:#}"));
                     return Ok(());
                 }
-                if a.server.is_empty() {
-                    a.server = server.to_string();
-                    save_account(&a)?;
-                }
-                a
             }
+        }
+        let acct = match existing {
+            Some(a) => a,
             None => {
+                if self_hosted && usable.is_some() {
+                    // Step 1 closed registration, expecting the saved account to work.
+                    if let Err(e) = self.hub_registration(i_am_hub, peer, true) {
+                        step(format!("{id}:server"), State::Warn, format!("{e:#}"));
+                        return Ok(());
+                    }
+                }
                 let login = std::env::var("USER").unwrap_or_default();
-                let username = username_for(&login, !self_hosted);
                 let password = random_hex(16);
                 cmd::redact(&password);
-                let email = format!("{username}@twin.invalid");
-                // `register` does nothing while another session is active, so end it first.
-                let _ = run("atuin", &["logout"], None);
-                let reg = run("atuin", &["register", "-u", &username, "-p", &password, "-e", &email], None)?;
-                if reg.status != 0 || !logged_in_as(&username) {
-                    let why = if reg.stderr.trim().is_empty() { reg.stdout.trim() } else { reg.stderr.trim() };
-                    step(format!("{id}:account"), State::Warn, format!("atuin register failed: {why}"));
-                    return Ok(());
+                // The plain name first; if the hub already has it (an account file lost since),
+                // a suffixed one.
+                let mut names = vec![username_for(&login, !self_hosted)];
+                if self_hosted {
+                    names.push(format!("{}-{}", names[0], random_hex(3)));
                 }
-                let key = run_ok("atuin", &["key"], None)?.trim().to_string();
-                cmd::redact(&key);
-                let a = Account { username, password, key, server: server.to_string() };
-                save_account(&a)?;
+                let mut reg = None;
+                let mut username = String::new();
+                for name in names {
+                    // `register` does nothing while another session is active, so end it first.
+                    let _ = run("atuin", &["logout"], None);
+                    let email = format!("{name}@twin.invalid");
+                    let o = run("atuin", &["register", "-u", &name, "-p", &password, "-e", &email], None)?;
+                    let ok = o.status == 0 && logged_in_as(&name);
+                    reg = Some(o);
+                    username = name;
+                    if ok {
+                        break;
+                    }
+                }
+                let reg = reg.expect("at least one name");
+                let registered = reg.status == 0 && logged_in_as(&username);
+                let mut a = None;
+                if registered {
+                    let key = run_ok("atuin", &["key"], None)?.trim().to_string();
+                    cmd::redact(&key);
+                    let acct = Account { username, password, key, server: server.to_string() };
+                    save_account(&acct)?;
+                    a = Some(acct);
+                }
                 if self_hosted {
                     match self.hub_registration(i_am_hub, peer, false) {
                         Ok(_) => step(format!("{id}:server"), State::Ok, format!("registration closed on {hub_name}")),
                         Err(e) => step(format!("{id}:server"), State::Warn, format!("could not close registration: {e:#}")),
                     }
                 }
-                a
+                match a {
+                    Some(a) => a,
+                    None => {
+                        let why = if reg.stderr.trim().is_empty() { reg.stdout.trim() } else { reg.stderr.trim() };
+                        step(format!("{id}:account"), State::Warn, format!("atuin register failed: {why}"));
+                        return Ok(());
+                    }
+                }
             }
         };
         cmd::redact(&acct.password);
