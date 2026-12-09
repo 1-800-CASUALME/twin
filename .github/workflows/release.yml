@@ -15,7 +15,7 @@ jobs:
             arch: aarch64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - run: cd core && cargo build --release -p twin
       - run: cd linux && cargo build --release
@@ -28,7 +28,7 @@ jobs:
   mac:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - run: cd mac && ./build.sh
       - run: |
@@ -51,7 +51,7 @@ jobs:
     container: archlinux:base-devel
     steps:
       - run: pacman -Syu --noconfirm --needed git
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Fill in checksums for ${{ github.ref_name }}
         run: |
           set -euo pipefail
@@ -71,7 +71,7 @@ jobs:
             echo "Download the **packaging** artifact: homebrew/twin.rb goes in the tap's Formula/,"
             echo "aur/ is the whole twin-sync AUR repo."
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: packaging
           path: out/

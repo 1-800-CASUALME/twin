@@ -22,7 +22,7 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - run: cd core && cargo test --workspace --locked
       - name: Two homes (Claude and Git engines)
@@ -32,7 +32,7 @@ jobs:
     name: self-hosted history
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Install atuin and atuin-server
         run: |
@@ -53,7 +53,7 @@ jobs:
     name: terminal app
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -64,7 +64,7 @@ jobs:
     name: Mac app
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - run: cd mac && ./build.sh
       - name: Check the bundle
@@ -79,7 +79,7 @@ jobs:
           echo "app $plist, cli $cli"; test "$plist" = "$cli"
       - name: Zip the app for testing
         run: cd mac/build && ditto -c -k --keepParent Twin.app ../../Twin-macos-ci.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Twin-macos-ci
           path: Twin-macos-ci.zip
@@ -89,7 +89,7 @@ jobs:
     name: Homebrew formula
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build and test the formula from this commit
         run: |
           set -euo pipefail
@@ -113,7 +113,7 @@ jobs:
     container: archlinux:base-devel
     steps:
       - run: pacman -Syu --noconfirm --needed git rust namcap openssh rsync
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: makepkg from this commit
         run: |
           set -euo pipefail
@@ -145,7 +145,7 @@ jobs:
     name: RustSec audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-audit

@@ -183,7 +183,8 @@ fn welcome(f: &mut Frame, app: &App, area: Rect) {
         big_button("Continue", false, 0),
     ];
     let r = centered(area, area.width.min(60), 14);
-    hit(app, Rect { y: r.y + 11, height: 1, ..r }, Hit::Primary);
+    let button_row = lines.len() as u16 - 1;
+    hit(app, Rect { y: r.y + button_row, height: 1, ..r }, Hit::Primary);
     f.render_widget(Paragraph::new(lines), r);
 }
 
@@ -564,6 +565,32 @@ mod tests {
         let t = text(&render(&app));
         assert!(t.contains("auto-commit"), "{t}");
         assert!(t.contains(" c ") && t.contains("continue"), "{t}");
+    }
+
+    #[test]
+    fn primary_buttons_are_clickable_where_they_are_drawn() {
+        let mut cases: Vec<(App, &str)> = vec![];
+        cases.push((App::idle(), "Continue"));
+        let mut a = App::idle();
+        a.step = Step::Connect;
+        cases.push((a, "Find"));
+        let mut a = App::idle();
+        a.step = Step::Connect;
+        a.paired = Some("desk".into());
+        cases.push((a, "Continue"));
+        let mut a = choose_app();
+        a.step = Step::Sync;
+        cases.push((a, "Sync"));
+        let mut a = choose_app();
+        a.step = Step::Done;
+        a.step_states.insert("claude".into(), (State::Ok, "3 sessions".into()));
+        cases.push((a, "Sync again"));
+        for (app, label) in cases {
+            let b = render(&app);
+            let (r, _) = *app.hits.borrow().iter().find(|(_, h)| *h == Hit::Primary).expect("primary");
+            let row: String = (r.x..r.x + r.width).map(|x| b[(x, r.y)].symbol().to_string()).collect();
+            assert!(row.contains(label), "{:?}: {row:?}", app.step);
+        }
     }
 
     #[test]
