@@ -1,19 +1,21 @@
-use crate::app::{App, Step};
+use crate::app::{App, Hit, Step};
 use crate::icons;
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Gauge, Paragraph, Wrap};
 use ratatui::Frame;
-use twin_core::diagnose::human;
+use twin_core::diagnose::{human, side_label};
 use twin_core::event::State;
 
 const ACCENT: Color = Color::Cyan;
 const MUTED: Color = Color::DarkGray;
 
+/// Status glyph for a row. Pending draws a blank: a pip on every row before anything has run
+/// says nothing.
 fn state_span(s: &State, tick: usize) -> Span<'static> {
     match s {
-        State::Pending => Span::styled(icons::dot(), Style::default().fg(MUTED)),
+        State::Pending => Span::raw(" "),
         State::Running => Span::styled(icons::spinner(tick), Style::default().fg(ACCENT)),
         State::Ok => Span::styled(icons::check(), Style::default().fg(Color::Green)),
         State::Warn => Span::styled(icons::warn(), Style::default().fg(Color::Yellow)),
@@ -22,13 +24,24 @@ fn state_span(s: &State, tick: usize) -> Span<'static> {
     }
 }
 
-fn card(title: &str, focused: bool, selected: bool) -> Block<'_> {
-    let border = if focused { ACCENT } else if selected { Color::Green } else { MUTED };
+/// A card. Edges are never coloured: at rest the border is muted, and keyboard focus (the
+/// terminal's cursor) makes it thick in the default foreground. Selection shows as weight on the
+/// card's own text instead, through [`name_style`].
+fn card(title: &str, focused: bool) -> Block<'_> {
     Block::default()
         .borders(Borders::ALL)
         .border_type(if focused { BorderType::Thick } else { BorderType::Rounded })
-        .border_style(Style::default().fg(border))
+        .border_style(if focused { Style::default() } else { Style::default().fg(MUTED) })
         .title(Span::styled(format!(" {title} "), Style::default().add_modifier(Modifier::BOLD)))
+}
+
+/// Bold for what will sync, muted for what won't.
+fn name_style(selected: bool) -> Style {
+    if selected { Style::default().add_modifier(Modifier::BOLD) } else { Style::default().fg(MUTED) }
+}
+
+fn hit(app: &App, r: Rect, h: Hit) {
+    app.hits.borrow_mut().push((r, h));
 }
 
 fn centered(area: Rect, w: u16, h: u16) -> Rect {
@@ -46,6 +59,7 @@ fn big_button(label: &str, busy: bool, tick: usize) -> Line<'static> {
 }
 
 pub fn draw(f: &mut Frame, app: &App) {
+    app.hits.borrow_mut().clear();
     let [side, main] = Layout::horizontal([Constraint::Length(22), Constraint::Min(30)]).areas(f.area());
     let [content, hints] = Layout::vertical([Constraint::Min(5), Constraint::Length(1)]).areas(main);
     sidebar(f, app, side);
@@ -54,7 +68,7 @@ pub fn draw(f: &mut Frame, app: &App) {
     f.render_widget(block, content);
     let inner = Rect { x: inner.x + 2, y: inner.y + 1, width: inner.width.saturating_sub(4), height: inner.height.saturating_sub(2) };
     match app.step {
-        Step::Welcome => welcome(f, inner),
+        Step::Welcome => welcome(f, app, inner),
         Step::Connect => connect(f, app, inner),
         Step::Diagnose => diagnose(f, app, inner),
         Step::Choose => choose(f, app, inner),
@@ -81,6 +95,10 @@ fn sidebar(f: &mut Frame, app: &App, area: Rect) {
             (icons::dot(), Style::default().fg(MUTED))
         };
         let title_style = if s == app.step { Style::default().add_modifier(Modifier::BOLD) } else if s < app.step { Style::default() } else { Style::default().fg(MUTED) };
+        let row = area.y + lines.len() as u16;
+        if row < area.y + area.height {
+            hit(app, Rect { x: area.x, y: row, width: area.width, height: 1 }, Hit::Step(s as usize));
+        }
         lines.push(Line::from(vec![Span::styled(format!("  {glyph} "), style), Span::styled(s.title(), title_style)]));
     }
     if let Some(p) = &app.paired {
@@ -93,27 +111,38 @@ fn sidebar(f: &mut Frame, app: &App, area: Rect) {
 fn hint_bar(f: &mut Frame, app: &App, area: Rect) {
     let mut h: Vec<(&str, &str)> = vec![];
     match app.step {
-        Step::Welcome => h.push(("enter", "continue")),
+        Step::Welcome => {}
         Step::Connect => {
-            h.push(("enter", if app.paired.is_some() { "continue" } else if app.peers.is_empty() { "find" } else { "pair" }));
-            h.push(("r", "find again"));
+            if app.paired.is_none() {
+                h.push(("enter", if app.peers.is_empty() { "find" } else { "pair" }));
+            }
+            h.push(("r", if app.paired.is_some() { "pair another" } else { "find again" }));
         }
         Step::Diagnose => {
-            h.push(("enter", if app.diagnosed { "continue" } else { "check" }));
             h.push(("f", "fix"));
             h.push(("r", "check again"));
         }
         Step::Choose => {
             h.push(("space", "toggle"));
             h.push(("a", "all"));
-            h.push(("enter", "expand"));
-            h.push(("c", "continue"));
+            h.push(("enter", if app.items.get(app.focus).map(|i| app.expanded.contains(&i.id)).unwrap_or(false) { "hide" } else { "show" }));
+            if app.items.get(app.focus).map(|i| i.id == "git").unwrap_or(false) {
+                h.push(("m", "auto-commit"));
+            }
         }
-        Step::Sync => h.push(("enter", if app.synced { "continue" } else { "sync" })),
+        Step::Sync => {
+            if !app.synced && !app.busy {
+                h.push(("enter", "sync"));
+            }
+        }
         Step::Done => {
             h.push(("enter", "sync again"));
             h.push(("s", "schedule"));
         }
+    }
+    // One key always moves on: c continues on every step that can.
+    if app.can_continue() && !app.busy {
+        h.insert(0, ("c", "continue"));
     }
     if app.step != Step::Welcome {
         h.push(("b", "back"));
@@ -125,12 +154,14 @@ fn hint_bar(f: &mut Frame, app: &App, area: Rect) {
         spans.push(Span::styled(format!(" {v}  "), Style::default().fg(MUTED)));
     }
     if let Some(e) = &app.error {
-        spans.push(Span::styled(format!(" {} {e}", icons::warn()), Style::default().fg(Color::Yellow)));
+        spans.push(Span::styled(format!(" {} {e}", icons::cross()), Style::default().fg(Color::Red)));
+    } else if let Some(n) = &app.notice {
+        spans.push(Span::styled(format!(" {} {n}", icons::warn()), Style::default().fg(Color::Yellow)));
     }
     f.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-fn welcome(f: &mut Frame, area: Rect) {
+fn welcome(f: &mut Frame, app: &App, area: Rect) {
     let lines = vec![
         Line::from(""),
         Line::from(Span::styled(icons::logo(), Style::default().fg(ACCENT).add_modifier(Modifier::BOLD))).alignment(Alignment::Center),
@@ -151,7 +182,9 @@ fn welcome(f: &mut Frame, area: Rect) {
         Line::from(""),
         big_button("Continue", false, 0),
     ];
-    f.render_widget(Paragraph::new(lines), centered(area, area.width.min(60), 14));
+    let r = centered(area, area.width.min(60), 14);
+    hit(app, Rect { y: r.y + 11, height: 1, ..r }, Hit::Primary);
+    f.render_widget(Paragraph::new(lines), r);
 }
 
 fn connect(f: &mut Frame, app: &App, area: Rect) {
@@ -164,7 +197,9 @@ fn connect(f: &mut Frame, app: &App, area: Rect) {
         lines.push(big_button("Continue", false, 0));
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled("r  pair a different machine", Style::default().fg(MUTED))).alignment(Alignment::Center));
-        f.render_widget(Paragraph::new(lines), centered(area, area.width.min(60), 10));
+        let r = centered(area, area.width.min(60), 10);
+        hit(app, Rect { y: r.y + 5, height: 1, ..r }, Hit::Primary);
+        f.render_widget(Paragraph::new(lines), r);
         return;
     }
     lines.push(Line::from(Span::styled(icons::wifi(), Style::default().fg(ACCENT))).alignment(Alignment::Center));
@@ -176,6 +211,7 @@ fn connect(f: &mut Frame, app: &App, area: Rect) {
     lines.push(Line::from(""));
     let head = Paragraph::new(lines);
     let [top, list] = Layout::vertical([Constraint::Length(9), Constraint::Min(3)]).areas(area);
+    hit(app, Rect { y: top.y + 6, height: 1, ..top }, Hit::Primary);
     f.render_widget(head, top);
     let mut y = list.y;
     for (i, p) in app.peers.iter().enumerate() {
@@ -183,7 +219,8 @@ fn connect(f: &mut Frame, app: &App, area: Rect) {
             break;
         }
         let r = Rect { x: list.x + list.width.saturating_sub(50) / 2, y, width: 50.min(list.width), height: 3 };
-        let b = card("", i == app.focus, false);
+        hit(app, r, Hit::Peer(i));
+        let b = card("", i == app.focus);
         let inner = b.inner(r);
         f.render_widget(b, r);
         let icon = if p.os == "linux" { icons::desktop() } else { icons::laptop() };
@@ -191,7 +228,7 @@ fn connect(f: &mut Frame, app: &App, area: Rect) {
             Paragraph::new(Line::from(vec![
                 Span::styled(format!(" {icon}  "), Style::default().fg(ACCENT)),
                 Span::styled(p.name.clone(), Style::default().add_modifier(Modifier::BOLD)),
-                Span::styled(format!("   {} · {}", p.os, p.addr), Style::default().fg(MUTED)),
+                Span::styled(format!("   {} · {}", if p.os == "macos" { "Mac" } else if p.os == "linux" { "Linux" } else { p.os.as_str() }, p.addr), Style::default().fg(MUTED)),
             ])),
             inner,
         );
@@ -241,7 +278,7 @@ fn grid(area: Rect, cols: u16, card_h: u16) -> Vec<Rect> {
 
 fn diagnose(f: &mut Frame, app: &App, area: Rect) {
     let [top, body] = Layout::vertical([Constraint::Length(3), Constraint::Min(4)]).areas(area);
-    let blocking: Vec<String> = app.sorted_checks().iter().filter(|c| c.state == State::Fail).map(|c| format!("{} ({})", c.name, if c.side == "local" { "here" } else if c.side == "peer" { "other machine" } else { "pair" })).collect();
+    let blocking: Vec<String> = app.sorted_checks().iter().filter(|c| c.state == State::Fail).map(|c| format!("{} ({})", c.name, side_label(&c.side).to_lowercase())).collect();
     let status = if app.busy {
         Span::styled(format!("{} checking…", icons::spinner(app.tick)), Style::default().fg(MUTED))
     } else if !blocking.is_empty() {
@@ -252,20 +289,17 @@ fn diagnose(f: &mut Frame, app: &App, area: Rect) {
         Span::styled("press enter to check", Style::default().fg(MUTED))
     };
     let title = Line::from(vec![Span::styled("Both machines", Style::default().add_modifier(Modifier::BOLD)), Span::raw("   "), status]);
-    f.render_widget(Paragraph::new(title), top);
+    // A long "blocked by" list wraps onto the header's spare rows rather than running off.
+    f.render_widget(Paragraph::new(title).wrap(Wrap { trim: true }), top);
     let checks = app.sorted_checks();
     let cols = (body.width / 26).clamp(1, 4);
     let cells = grid(body, cols, 5);
     for (i, c) in checks.iter().enumerate() {
         let Some(r) = cells.get(i) else { break };
-        let b = card(&c.name, i == app.focus, false);
+        let b = card(&c.name, i == app.focus);
         let inner = b.inner(*r);
         f.render_widget(b, *r);
-        let side = match c.side.as_str() {
-            "local" => "this machine",
-            "peer" => "other machine",
-            _ => "pair",
-        };
+        let side = side_label(&c.side);
         let mut l2 = vec![Span::styled(c.msg.clone(), Style::default().fg(MUTED))];
         if c.fixable && c.side != "peer" {
             l2.push(Span::styled("  f fix", Style::default().fg(ACCENT)));
@@ -298,23 +332,28 @@ fn choose(f: &mut Frame, app: &App, area: Rect) {
             break;
         }
         let r = Rect { x: body.x, y, width: body.width, height: h };
-        let b = card("", i == app.focus, sel);
+        let b = card("", i == app.focus);
         let inner = b.inner(r);
         f.render_widget(b, r);
+        hit(app, r, Hit::Item(i));
         let mut lines = vec![Line::from(vec![
             Span::styled(format!(" {} ", icons::checkbox(sel)), Style::default().fg(if sel { Color::Green } else { MUTED })),
             Span::styled(format!("{} ", icons::for_id(&it.id)), Style::default().fg(ACCENT)),
-            Span::styled(it.name.clone(), Style::default().add_modifier(Modifier::BOLD)),
+            Span::styled(it.name.clone(), name_style(sel)),
             Span::styled(format!("   {} · {}   {}", it.count, human(it.bytes), it.location), Style::default().fg(MUTED)),
             Span::styled(if expanded { "   enter hide" } else { "   enter show" }, Style::default().fg(MUTED)),
         ])];
         if expanded {
-            for m in &it.members {
+            for (mi, m) in it.members.iter().enumerate() {
+                let row = inner.y + 1 + mi as u16;
+                if row < inner.y + inner.height {
+                    hit(app, Rect { x: inner.x, y: row, width: inner.width, height: 1 }, Hit::Member(i, mi));
+                }
                 let on = app.selected.contains(&App::key(&it.id, &m.id));
                 let where_ = format!("{}{}", if m.local { icons::laptop() } else { " " }, if m.peer { icons::desktop() } else { " " });
                 let mut spans = vec![
                     Span::styled(format!("     {} ", icons::checkbox(on)), Style::default().fg(if on { Color::Green } else { MUTED })),
-                    Span::raw(m.name.clone()),
+                    Span::styled(m.name.clone(), if on { Style::default() } else { Style::default().fg(MUTED) }),
                     Span::styled(format!("  {}  ", m.detail), Style::default().fg(MUTED)),
                     Span::styled(where_, Style::default().fg(ACCENT)),
                     Span::styled(format!("  {}", human(m.bytes)), Style::default().fg(MUTED)),
@@ -335,10 +374,12 @@ fn sync(f: &mut Frame, app: &App, area: Rect) {
     let [top, body] = Layout::vertical([Constraint::Length(3), Constraint::Min(4)]).areas(area);
     let mut head = vec![Line::from(Span::styled("Sync", Style::default().add_modifier(Modifier::BOLD)))];
     if app.step_states.is_empty() && !app.busy {
+        hit(app, Rect { y: top.y + 1, height: 1, ..top }, Hit::Primary);
         head.push(big_button("Sync", false, 0));
     } else if app.busy {
         head.push(Line::from(Span::styled(format!("{} syncing…", icons::spinner(app.tick)), Style::default().fg(ACCENT))));
     } else {
+        hit(app, Rect { y: top.y + 1, height: 1, ..top }, Hit::Primary);
         head.push(big_button("Continue", false, 0));
     }
     f.render_widget(Paragraph::new(head), top);
@@ -350,7 +391,7 @@ fn sync(f: &mut Frame, app: &App, area: Rect) {
             break;
         }
         let r = Rect { x: body.x, y, width: body.width, height: h };
-        let b = card("", false, false);
+        let b = card("", false);
         let inner = b.inner(r);
         f.render_widget(b, r);
         let st = app.step_states.get(&id);
@@ -358,7 +399,7 @@ fn sync(f: &mut Frame, app: &App, area: Rect) {
             Span::styled(format!(" {} ", icons::for_id(&id)), Style::default().fg(ACCENT)),
             st.map(|s| state_span(&s.0, app.tick)).unwrap_or(state_span(&State::Pending, 0)),
             Span::raw(" "),
-            Span::styled(app.items.iter().find(|i| i.id == id).map(|i| i.name.clone()).unwrap_or(id.clone()), Style::default().add_modifier(Modifier::BOLD)),
+            Span::styled(app.item_name(&id), Style::default().add_modifier(Modifier::BOLD)),
             Span::styled(format!("   {}", st.map(|s| s.1.clone()).unwrap_or("waiting…".into())), Style::default().fg(MUTED)),
         ])];
         for (k, v) in &subs {
@@ -374,7 +415,9 @@ fn sync(f: &mut Frame, app: &App, area: Rect) {
         y += h;
     }
     if !app.conflicts.is_empty() && y + 2 < body.y + body.height {
-        let mut lines = vec![Line::from(Span::styled(format!("{} {} conflicts kept as copies", icons::warn(), app.conflicts.len()), Style::default().fg(Color::Yellow)))];
+        let n = app.conflicts.len();
+        let what = if n == 1 { "1 conflict kept as a copy".to_string() } else { format!("{n} conflicts kept as copies") };
+        let mut lines = vec![Line::from(Span::styled(format!("{} {what}", icons::warn()), Style::default().fg(Color::Yellow)))];
         for c in app.conflicts.iter().take((body.y + body.height - y) as usize - 1) {
             lines.push(Line::from(Span::styled(format!("   {}", c.path), Style::default().fg(MUTED))));
         }
@@ -393,7 +436,7 @@ fn done(f: &mut Frame, app: &App, area: Rect) {
     ];
     for id in app.selected_items() {
         if let Some((_, msg)) = app.step_states.get(&id) {
-            lines.push(Line::from(Span::styled(format!("{}: {}", id, msg), Style::default().fg(MUTED))).alignment(Alignment::Center));
+            lines.push(Line::from(Span::styled(format!("{}: {}", app.item_name(&id), msg), Style::default().fg(MUTED))).alignment(Alignment::Center));
         }
     }
     lines.push(Line::from(""));
@@ -405,6 +448,126 @@ fn done(f: &mut Frame, app: &App, area: Rect) {
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled("Attach to the other machine with:  twin attach", Style::default().fg(MUTED))).alignment(Alignment::Center));
     lines.push(Line::from(""));
+    let button_row = lines.len() as u16;
     lines.push(big_button("Sync again", false, 0));
-    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), centered(area, area.width.min(70), 16));
+    let r = centered(area, area.width.min(70), 16);
+    hit(app, Rect { y: r.y + button_row, height: 1, ..r }, Hit::Primary);
+    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), r);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::backend::TestBackend;
+    use ratatui::Terminal;
+    use twin_core::diagnose::CheckResult;
+    use twin_core::inventory::{Item, Member};
+
+    fn member(id: &str) -> Member {
+        Member { id: id.into(), name: id.into(), path: String::new(), bytes: 10, count: 1, detail: String::new(), local: true, peer: true }
+    }
+
+    fn item(id: &str, name: &str) -> Item {
+        Item { id: id.into(), name: name.into(), icon: String::new(), bytes: 10, count: 1, location: "~".into(), members: vec![member("a"), member("b")] }
+    }
+
+    fn render(app: &App) -> ratatui::buffer::Buffer {
+        render_at(app, 100)
+    }
+
+    fn render_at(app: &App, width: u16) -> ratatui::buffer::Buffer {
+        let mut t = Terminal::new(TestBackend::new(width, 30)).unwrap();
+        t.draw(|f| draw(f, app)).unwrap();
+        t.backend().buffer().clone()
+    }
+
+    fn text(b: &ratatui::buffer::Buffer) -> String {
+        let mut s = String::new();
+        for y in 0..b.area.height {
+            for x in 0..b.area.width {
+                s.push_str(b[(x, y)].symbol());
+            }
+            s.push('\n');
+        }
+        s
+    }
+
+    fn choose_app() -> App {
+        let mut app = App::idle();
+        app.step = Step::Choose;
+        app.items = vec![item("claude", "Claude"), item("git", "Git")];
+        app.select_all(true);
+        app.toggle_item(1); // Git off
+        app.focus = 1;
+        app
+    }
+
+    #[test]
+    fn selected_cards_have_no_coloured_edges() {
+        let app = choose_app();
+        let b = render(&app);
+        for (r, h) in app.hits.borrow().iter() {
+            if let Hit::Item(_) = h {
+                for x in r.x..r.x + r.width {
+                    for y in [r.y, r.y + r.height - 1] {
+                        let fg = b[(x, y)].fg;
+                        assert!(fg == MUTED || fg == Color::Reset, "{h:?} border at ({x},{y}) is {fg:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn clicks_hit_what_was_drawn() {
+        let mut app = choose_app();
+        app.expanded.insert("claude".into());
+        render(&app);
+        let hits = app.hits.borrow().clone();
+        let git = hits.iter().find(|(_, h)| *h == Hit::Item(1)).expect("git card").0;
+        assert_eq!(app.hit(git.x + 3, git.y + 1), Some(Hit::Item(1)));
+        let second_member = hits.iter().find(|(_, h)| *h == Hit::Member(0, 1)).expect("member row").0;
+        assert_eq!(app.hit(second_member.x + 2, second_member.y), Some(Hit::Member(0, 1)));
+        assert_eq!(app.hit(1, 3), Some(Hit::Step(1)), "Connect is the second step row");
+    }
+
+    #[test]
+    fn diagnose_uses_one_set_of_side_words() {
+        let mut app = App::idle();
+        app.step = Step::Diagnose;
+        app.diagnosed = true;
+        for (side, id) in [("local", "git"), ("peer", "twin"), ("pair", "ssh")] {
+            let c = CheckResult { id: id.into(), name: id.into(), side: side.into(), state: State::Fail, msg: "x".into(), fixable: false, icon: String::new() };
+            app.checks.insert(format!("{side}:{id}"), c);
+        }
+        let t = text(&render_at(&app, 160));
+        assert!(t.contains("This machine") && t.contains("Other machine") && t.contains("Link"), "{t}");
+        assert!(t.contains("(other machine)") && t.contains("(link)"), "{t}");
+        assert!(!t.to_lowercase().contains("peer"), "{t}");
+        assert!(!t.contains("here)"), "{t}");
+    }
+
+    #[test]
+    fn done_shows_item_names_not_ids() {
+        let mut app = choose_app();
+        app.step = Step::Done;
+        app.sync_ok = true;
+        app.step_states.insert("claude".into(), (State::Ok, "3 sessions".into()));
+        let t = text(&render(&app));
+        assert!(t.contains("Claude: 3 sessions"), "{t}");
+        assert!(!t.contains("claude: 3"), "{t}");
+    }
+
+    #[test]
+    fn hints_offer_auto_commit_on_the_git_card() {
+        let app = choose_app();
+        let t = text(&render(&app));
+        assert!(t.contains("auto-commit"), "{t}");
+        assert!(t.contains(" c ") && t.contains("continue"), "{t}");
+    }
+
+    #[test]
+    fn pending_rows_draw_no_pip() {
+        assert_eq!(state_span(&State::Pending, 0).content, " ");
+    }
 }
