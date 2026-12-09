@@ -451,9 +451,11 @@ impl Engine for HistoryEngine {
         } else {
             msg.push_str(&format!(", failed on {}: {}", peer.name, there.stderr.trim()));
         }
-        if self_hosted {
-            msg.push_str(&format!(" through {hub_name}"));
-        }
+        msg.push_str(match (self_hosted, i_am_hub) {
+            (true, true) => ", through this machine's server",
+            (true, false) => ", through its server",
+            (false, _) => ", through atuin's hosted sync",
+        });
         step(id.into(), if ok { State::Ok } else { State::Warn }, msg);
         Ok(())
     }

@@ -69,7 +69,7 @@ HOME="$A" "$TWIN" sync history | tee "$T/out1.jsonl"
 grep -q '"ev":"done","ok":true' "$T/out1.jsonl" || fail "sync did not finish"
 grep -q '"id":"history","state":"ok"' "$T/out1.jsonl" || fail "history step is not ok"
 grep -q '"id":"history:server","state":"ok"' "$T/out1.jsonl" || fail "server step is not ok"
-grep -q 'through' "$T/out1.jsonl" || fail "history did not go through the hub"
+grep -q "through its server" "$T/out1.jsonl" || fail "history did not go through the hub's server"
 
 # Config: A's lives in ~/.atuin, points at the hub, and [sync] survived as a table.
 grep -q "^sync_address = \"http://127.0.0.1:$TWIN_ATUIN_PORT\"" "$A/.atuin/config.toml" || fail "A sync_address"
