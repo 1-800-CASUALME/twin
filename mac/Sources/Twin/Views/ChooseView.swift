@@ -9,7 +9,7 @@ struct ChooseView: View {
             HStack {
                 Text("What to sync").font(.title2.weight(.semibold))
                 Spacer()
-                Toggle("Select All", isOn: Binding(get: { state.allSelected }, set: { state.selectAll($0) }))
+                Toggle("Select all", isOn: Binding(get: { state.allSelected }, set: { state.selectAll($0) }))
                     .toggleStyle(.checkbox)
             }
             if state.busy && state.items.isEmpty {
@@ -41,7 +41,7 @@ struct ItemCard: View {
                     Text(item.location).font(.caption2.monospaced()).foregroundStyle(.tertiary).lineLimit(1)
                 }
                 Spacer()
-                Toggle("", isOn: Binding(get: { state.isSelected(item) }, set: { _ in state.toggle(item) }))
+                Toggle(item.name, isOn: Binding(get: { state.isSelected(item) }, set: { _ in state.toggle(item) }))
                     .toggleStyle(.checkbox).labelsHidden()
             }
             DisclosureGroup(isExpanded: $expanded) {
@@ -62,9 +62,17 @@ struct MemberRow: View {
     @Environment(AppState.self) private var state
     let item: Item
     let member: Member
+    private var presence: String {
+        switch (member.local, member.peer) {
+        case (true, true): "On this machine and the other machine"
+        case (true, false): "Only on this machine"
+        case (false, true): "Only on the other machine"
+        case (false, false): "On neither machine yet"
+        }
+    }
     var body: some View {
         HStack(spacing: 8) {
-            Toggle("", isOn: Binding(get: { state.isSelected(item, member) }, set: { _ in state.toggle(item, member) }))
+            Toggle(member.name, isOn: Binding(get: { state.isSelected(item, member) }, set: { _ in state.toggle(item, member) }))
                 .toggleStyle(.checkbox).labelsHidden()
             VStack(alignment: .leading, spacing: 1) {
                 Text(member.name).font(.callout).lineLimit(1)
@@ -72,14 +80,16 @@ struct MemberRow: View {
             }
             Spacer()
             HStack(spacing: 3) {
-                Image(systemName: "laptopcomputer").foregroundStyle(member.local ? Color.accentColor : Color.secondary.opacity(0.3))
-                Image(systemName: "desktopcomputer").foregroundStyle(member.peer ? Color.accentColor : Color.secondary.opacity(0.3))
+                Image(systemName: "laptopcomputer").foregroundStyle(member.local ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary))
+                Image(systemName: "desktopcomputer").foregroundStyle(member.peer ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary))
             }
             .font(.caption)
-            .help("Present on this Mac / on the other machine")
+            .help(presence)
+            .accessibilityElement()
+            .accessibilityLabel(presence)
             Text(humanBytes(member.bytes)).font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 64, alignment: .trailing)
             if item.id == "git" {
-                Toggle("", isOn: Binding(get: { state.autocommitRepos.contains(member.id) }, set: { _ in state.toggleAutocommit(member) }))
+                Toggle("Auto-commit", isOn: Binding(get: { state.autocommitRepos.contains(member.id) }, set: { _ in state.toggleAutocommit(member) }))
                     .toggleStyle(.switch).controlSize(.mini).labelsHidden()
                     .help("Auto-commit uncommitted work on this repo before syncing")
             }

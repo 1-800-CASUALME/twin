@@ -14,7 +14,7 @@
 - Move `FileEntry`, `list_files(root, ignore: &[&str])`, `Plan`, `plan`, `conflict_name`, `prefix_hash`, `conflict_copy`, `write_list` out of `claude.rs`; add `sync_dir(peer, local_dir, remote_dir, ignore, label, emitter) -> Result<Counts>` that runs the full compare-and-transfer for one directory pair (the body of the Claude per-project loop). Claude engine calls `sync_dir` per translated project. Tests move with the code.
 
 ### Task 2: Folders engine
-- `cfg.folders` (home-relative). Seed on first inventory: `Sanada`, `NabdaTech` if they exist locally. Ignore: `node_modules .venv target dist .next __pycache__ .DS_Store .git`. Refuses a folder containing `.git` at its root (reports it under Git). Inventory member per folder: name, size, file count, presence on each side.
+- `cfg.folders` (home-relative). No built-in seed: only the folders the user lists. Ignore: `node_modules .venv target dist .next __pycache__ .DS_Store .git`. Refuses a folder containing `.git` at its root (reports it under Git). Inventory member per folder: name, size, file count, presence on each side.
 
 ### Task 3: Terminal engine + `twin attach`
 - Resurrect dir: first existing of `~/.local/share/tmux/resurrect`, `~/.tmux/resurrect`. Sync it both ways with newest-wins; after pulling, rewrite the peer's home prefix to the local one inside `tmux_resurrect_*.txt` and refresh the `last` symlink. Inventory: number of saves, latest save time.

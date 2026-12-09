@@ -1,3 +1,5 @@
+use ratatui::layout::{Position, Rect};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::thread;
@@ -55,16 +57,31 @@ impl Emitter for MsgEmitter {
     }
 }
 
+/// Something the mouse can click. `ui::draw` records where each one was drawn, so clicks are
+/// hit-tested against the real layout instead of row numbers that drift when the layout changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hit {
+    Step(usize),
+    Peer(usize),
+    Item(usize),
+    Member(usize, usize),
+    Primary,
+}
+
 #[derive(Debug, Clone)]
 pub struct Conflict {
     pub path: String,
-    pub kept: String,
 }
 
 pub struct App {
     pub step: Step,
     pub busy: bool,
+    /// Something failed. Shown in red.
     pub error: Option<String>,
+    /// What to do next, such as a fix that belongs on the other machine. Shown in yellow.
+    pub notice: Option<String>,
+    /// Clickable areas from the last frame, most specific last.
+    pub hits: RefCell<Vec<(Rect, Hit)>>,
     pub tick: usize,
     pub focus: usize,
     pub expanded: HashSet<String>,
@@ -96,11 +113,23 @@ pub struct App {
 
 impl App {
     pub fn new() -> App {
+        let mut app = App::idle();
+        app.schedule = twin_core::schedule::is_on();
+        app.load_status();
+        app.start_daemon();
+        app
+    }
+
+    /// State with nothing loaded and no background work: what `new` starts from, and what the
+    /// rendering tests draw.
+    pub(crate) fn idle() -> App {
         let (tx, rx) = channel();
-        let mut app = App {
+        App {
             step: Step::Welcome,
             busy: false,
             error: None,
+            notice: None,
+            hits: RefCell::new(vec![]),
             tick: 0,
             focus: 0,
             expanded: HashSet::new(),
@@ -119,15 +148,12 @@ impl App {
             conflicts: vec![],
             synced: false,
             sync_ok: false,
-            schedule: twin_core::schedule::is_on(),
+            schedule: false,
             pending_fix: None,
             quit: false,
             tx,
             rx,
-        };
-        app.load_status();
-        app.start_daemon();
-        app
+        }
     }
 
     fn load_status(&mut self) {
@@ -215,6 +241,7 @@ impl App {
         self.busy = true;
         self.checks.clear();
         self.error = None;
+        self.notice = None;
         self.spawn("diagnose", |em| {
             if let Ok(l) = RunLog::start() {
                 twin_core::cmd::set_log(l);
@@ -234,7 +261,7 @@ impl App {
         let checks: Vec<CheckResult> = self.sorted_checks();
         let Some(c) = checks.get(self.focus).cloned() else { return };
         if c.side == "peer" {
-            self.error = Some(format!("fix {} on the other machine, then press r to check again", c.name));
+            self.notice = Some(format!("fix {} on the other machine, then press r to check again", c.name));
             return;
         }
         if !c.fixable {
@@ -458,6 +485,19 @@ impl App {
         }
     }
 
+    /// What the mouse is over, from the last frame drawn.
+    pub fn hit(&self, column: u16, row: u16) -> Option<Hit> {
+        self.hits.borrow().iter().rev().find(|(r, _)| r.contains(Position { x: column, y: row })).map(|(_, h)| *h)
+    }
+
+    /// Display name of an item id, as the Mac app shows it.
+    pub fn item_name(&self, id: &str) -> String {
+        self.items.iter().find(|i| i.id == id).map(|i| i.name.clone()).unwrap_or_else(|| {
+            let mut c = id.chars();
+            c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+        })
+    }
+
     pub fn focus_len(&self) -> usize {
         match self.step {
             Step::Connect => self.peers.len(),
@@ -522,7 +562,7 @@ impl App {
                     Event::Progress { id, done, total, .. } => {
                         self.progress.insert(id, (done, total));
                     }
-                    Event::Conflict { path, kept, .. } => self.conflicts.push(Conflict { path, kept }),
+                    Event::Conflict { path, .. } => self.conflicts.push(Conflict { path }),
                     Event::Done { ok } => {
                         if self.step == Step::Sync {
                             self.sync_ok = ok

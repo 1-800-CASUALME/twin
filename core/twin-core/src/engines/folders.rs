@@ -7,14 +7,10 @@ use crate::paths;
 use crate::ssh::Peer;
 use anyhow::Result;
 
-pub const SEED: &[&str] = &["Sanada", "NabdaTech"];
-
-/// Folders to sync: configured ones, plus seeds that exist locally when nothing is configured.
+/// Folders to sync: the home-relative ones listed under `folders` in `~/.twin/config.toml`.
+/// There are no built-in defaults; an empty list syncs no folders.
 pub fn folders(cfg: &Config) -> Vec<String> {
-    if !cfg.folders.is_empty() {
-        return cfg.folders.clone();
-    }
-    SEED.iter().filter(|f| paths::home().join(f).is_dir()).map(|s| s.to_string()).collect()
+    cfg.folders.clone()
 }
 
 pub struct FoldersEngine;

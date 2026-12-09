@@ -7,7 +7,18 @@ use anyhow::Result;
 const LABEL: &str = "com.asim.twin.sync";
 
 fn twin_bin() -> String {
-    std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or("twin".into())
+    std::env::current_exe().map(|p| stable_path(&p.to_string_lossy())).unwrap_or("twin".into())
+}
+
+/// A Homebrew install runs from a versioned Cellar path that `brew upgrade` deletes. The
+/// `opt` link points at whichever version is current, so schedule that instead.
+pub fn stable_path(p: &str) -> String {
+    if let Some((prefix, rest)) = p.split_once("/Cellar/twin/") {
+        if let Some((_version, inner)) = rest.split_once('/') {
+            return format!("{prefix}/opt/twin/{inner}");
+        }
+    }
+    p.to_string()
 }
 
 pub fn on() -> Result<String> {
@@ -78,4 +89,17 @@ pub fn off() -> Result<String> {
 
 pub fn is_on() -> bool {
     Config::load().map(|c| c.schedule).unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stable_path;
+    #[test]
+    fn homebrew_cellar_paths_use_the_opt_link() {
+        assert_eq!(
+            stable_path("/opt/homebrew/Cellar/twin/0.2.0/Twin.app/Contents/MacOS/twin-cli"),
+            "/opt/homebrew/opt/twin/Twin.app/Contents/MacOS/twin-cli"
+        );
+        assert_eq!(stable_path("/Applications/Twin.app/Contents/MacOS/twin-cli"), "/Applications/Twin.app/Contents/MacOS/twin-cli");
+    }
 }

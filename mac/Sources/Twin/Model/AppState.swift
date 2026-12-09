@@ -25,7 +25,10 @@ struct PeerStatus: Hashable { var name: String; var addr: String }
 final class AppState {
     var step: Step = .welcome
     var busy = false
+    /// Something failed. Shown in red.
     var error: String?
+    /// What to do next, such as a fix that belongs on the other machine. Shown in orange.
+    var notice: String?
 
     // Connect
     var peers: [PeerInfo] = []
@@ -165,7 +168,7 @@ final class AppState {
     // MARK: diagnose
 
     func diagnose() async {
-        busy = true; checks = [:]; error = nil
+        busy = true; checks = [:]; error = nil; notice = nil
         let (events, _) = TwinCore.run(["diagnose"])
         for await ev in events {
             switch ev {
@@ -182,7 +185,7 @@ final class AppState {
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preferences.sharing?Services_RemoteLogin")!)
             return
         }
-        if c.side == "peer" { error = "Fix \(c.name) on the other machine, then check again."; return }
+        if c.side == "peer" { notice = "Fix \(c.name) on the other machine, then check again."; return }
         busy = true
         checks[c.key]?.state = .running
         let (events, _) = TwinCore.run(["fix", c.id])

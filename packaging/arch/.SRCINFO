@@ -1,0 +1,26 @@
+pkgbase = twin-sync
+	pkgdesc = Keep a Mac and an Omarchy workstation in sync: Claude Code sessions, repos, dotfiles, shell history, tmux
+	pkgver = 0.2.0
+	pkgrel = 1
+	url = https://github.com/1-800-CASUALME/twin
+	install = twin-sync.install
+	arch = x86_64
+	arch = aarch64
+	license = MIT
+	makedepends = cargo
+	depends = gcc-libs
+	depends = glibc
+	depends = git
+	depends = openssh
+	depends = rsync
+	optdepends = atuin: sync shell history
+	optdepends = atuin-server: host the history server on this machine
+	optdepends = chezmoi: sync dotfiles
+	optdepends = tmux: keep terminal sessions to attach to
+	optdepends = eternalterminal: twin attach that survives sleep and roaming
+	optdepends = ufw: open the pairing and history ports
+	conflicts = twin
+	source = twin-0.2.0.tar.gz::https://github.com/1-800-CASUALME/twin/archive/refs/tags/v0.2.0.tar.gz
+	sha256sums = 0000000000000000000000000000000000000000000000000000000000000000
+
+pkgname = twin-sync

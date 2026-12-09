@@ -101,7 +101,7 @@ pub fn plan(local: &[FileEntry], peer: &[FileEntry]) -> Plan {
 }
 
 pub fn conflict_name(rel: &str, host: &str) -> String {
-    let ts = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let ts = jiff::ZonedDateTime::now().strftime("%Y%m%d-%H%M%S");
     match rel.rfind('.') {
         Some(i) if !rel[i..].contains('/') => format!("{}.twin-conflict-{host}-{ts}{}", &rel[..i], &rel[i..]),
         _ => format!("{rel}.twin-conflict-{host}-{ts}"),

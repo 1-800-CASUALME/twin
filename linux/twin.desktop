@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Twin
+GenericName=Workstation sync
+Comment=Keep this machine and your Mac in sync
+Exec=twin-launch
+Icon=twin
+Terminal=false
+Categories=Utility;Network;
+Keywords=sync;mac;claude;dotfiles;history;tmux;
+StartupWMClass=TUI.float

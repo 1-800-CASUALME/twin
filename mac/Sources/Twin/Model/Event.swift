@@ -32,7 +32,10 @@ struct CheckResult: Decodable, Identifiable, Hashable, Sendable {
     var state: StepState
     var msg: String
     var fixable: Bool
+    /// SF Symbol from the core. Twin 0.1 peers don't send one.
+    var icon: String?
     var key: String { "\(side):\(id)" }
+    var symbol: String { (icon?.isEmpty == false ? icon : nil) ?? "questionmark.circle" }
 }
 
 struct PeerInfo: Decodable, Identifiable, Hashable, Sendable {

@@ -11,12 +11,9 @@ fn pick(nerd: &'static str, ascii: &'static str) -> &'static str {
 }
 
 pub fn logo() -> &'static str { pick("󰓦", "<>") }
-pub fn welcome() -> &'static str { pick("󰋜", "*") }
 pub fn connect() -> &'static str { pick("󰌷", "@") }
 pub fn diagnose() -> &'static str { pick("󰓙", "?") }
-pub fn choose() -> &'static str { pick("󰄵", "#") }
 pub fn sync() -> &'static str { pick("󰓦", "~") }
-pub fn done() -> &'static str { pick("󰄬", "=") }
 pub fn check() -> &'static str { pick("󰄬", "+") }
 pub fn cross() -> &'static str { pick("󰅖", "x") }
 pub fn warn() -> &'static str { pick("󰀦", "!") }
@@ -44,6 +41,8 @@ pub fn for_id(id: &str) -> &'static str {
         "dotfiles" => pick("󰈙", "."),
         "history" => pick("󰋚", "H"),
         "terminal" | "tmux" => pick("󰆍", "T"),
+        "tmux-resurrect" => pick("󰕰", "W"),
+        "atuin-server" => pick("󰒋", "V"),
         "folders" => pick("󰉋", "F"),
         "ssh" => pick("󰣀", "S"),
         "rsync" => pick("󰓦", "R"),

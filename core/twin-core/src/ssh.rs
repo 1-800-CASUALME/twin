@@ -216,7 +216,7 @@ impl Peer {
         argv.extend_from_slice(twin_args);
         let o = self.run(&argv)?;
         if o.status != 0 {
-            bail!("peer twin {} failed: {}", twin_args.join(" "), o.stderr.trim());
+            bail!("twin {} on {} failed: {}", twin_args.join(" "), self.name, o.stderr.trim());
         }
         let mut v = Vec::new();
         for line in o.stdout.lines().filter(|l| !l.trim().is_empty()) {

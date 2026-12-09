@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Twin installer for Omarchy / Arch Linux.
 #   curl -fsSL https://raw.githubusercontent.com/1-800-CASUALME/twin/main/install.sh | bash
-# Installs the twin CLI and twin-tui into ~/.local/bin, registers a floating
-# app entry in the Omarchy launcher, and enables sshd so the Mac can reach in.
+# Installs twin, twin-tui and twin-launch into ~/.local/bin, adds Twin to the app
+# launcher with its icon, and enables sshd so the Mac can reach in.
+# On Arch you can use the AUR package instead: twin-sync.
 set -euo pipefail
 
 REPO="1-800-CASUALME/twin"
@@ -42,36 +43,34 @@ else
   run bash -c "cd '$SRC/linux' && cargo build --release -q && install -m755 target/release/twin-tui '$BIN/twin-tui'"
 fi
 
-say "Registering the app entry"
+say "Adding Twin to the app launcher"
+# twin-launch opens the terminal app in a floating window (Omarchy floats the TUI.float class,
+# so no Hyprland rules are needed). Fetch it and the icon from the same tag as the binaries.
+RAW="https://raw.githubusercontent.com/$REPO"
+fetch() { # fetch <path in repo> <dest>: from the release tag, else from main
+  curl -fsSL "$RAW/${TAG:-main}/$1" -o "$2" 2>/dev/null || curl -fsSL "$RAW/main/$1" -o "$2"
+}
 APPS="$HOME/.local/share/applications"
-mkdir -p "$APPS"
-TERM_CMD="alacritty --class twin -e"
-command -v alacritty >/dev/null 2>&1 || TERM_CMD="ghostty --class=twin -e"
-if [ -n "$DRY" ]; then echo "  write $APPS/twin.desktop"; else
-cat > "$APPS/twin.desktop" <<DESK
+ICONS="$HOME/.local/share/icons/hicolor/scalable/apps"
+if [ -n "$DRY" ]; then
+  echo "  write $BIN/twin-launch, $ICONS/twin.svg, $APPS/twin.desktop"
+else
+  mkdir -p "$APPS" "$ICONS"
+  fetch linux/twin-launch "$BIN/twin-launch" && chmod 755 "$BIN/twin-launch"
+  fetch design/icon.svg "$ICONS/twin.svg" || true
+  cat > "$APPS/twin.desktop" <<DESK
 [Desktop Entry]
 Type=Application
 Name=Twin
-Comment=Keep two workstations in sync
-Exec=$TERM_CMD $BIN/twin-tui
-Icon=utilities-terminal
+GenericName=Workstation sync
+Comment=Keep this machine and your Mac in sync
+Exec=$BIN/twin-launch
+Icon=twin
 Terminal=false
-Categories=Utility;
+Categories=Utility;Network;
+StartupWMClass=TUI.float
 DESK
-fi
-
-say "Adding the Hyprland float rule"
-HYPR="$HOME/.config/hypr"
-RULES="$HYPR/windowrules.conf"
-[ -f "$RULES" ] || RULES="$HYPR/hyprland.conf"
-RULE='windowrule = float, class:^(twin)$'
-SIZE='windowrule = size 1100 640, class:^(twin)$'
-CENTER='windowrule = center, class:^(twin)$'
-if [ -f "$RULES" ] && ! grep -qF "$RULE" "$RULES"; then
-  if [ -n "$DRY" ]; then echo "  append rules to $RULES"; else
-    printf '\n# Twin\n%s\n%s\n%s\n' "$RULE" "$SIZE" "$CENTER" >> "$RULES"
-    command -v hyprctl >/dev/null 2>&1 && hyprctl reload >/dev/null 2>&1 || true
-  fi
+  command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS" >/dev/null 2>&1 || true
 fi
 
 say "Enabling sshd so the other machine can connect"
@@ -86,4 +85,4 @@ fi
 
 case ":$PATH:" in *":$BIN:"*) ;; *) say "Note: add $BIN to your PATH (Omarchy does this by default)";; esac
 
-say "Done. Launch Twin from the app launcher, or run: twin-tui"
+say "Done. Open Twin from the app launcher, or run: twin-launch"

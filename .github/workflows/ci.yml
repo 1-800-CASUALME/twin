@@ -1,13 +1,154 @@
 name: ci
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  ATUIN_VERSION: "18.27.0"
+
 jobs:
   core:
+    name: core (${{ matrix.os }})
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - run: cd core && cargo test --workspace
-      - run: cd core && tests/two-homes.sh
+      - run: cd core && cargo test --workspace --locked
+      - name: Two homes (Claude and Git engines)
+        run: cd core && tests/two-homes.sh
+
+  history:
+    name: self-hosted history
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install atuin and atuin-server
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin" /tmp/atuin && cd /tmp/atuin
+          for n in atuin atuin-server; do
+            f="$n-x86_64-unknown-linux-gnu.tar.gz"
+            curl -fsSLO "https://github.com/atuinsh/atuin/releases/download/v$ATUIN_VERSION/$f"
+            curl -fsSLO "https://github.com/atuinsh/atuin/releases/download/v$ATUIN_VERSION/$f.sha256"
+            sha256sum -c "$f.sha256"
+            tar -xzf "$f"
+            install -m755 "$(find . -type f -name "$n" -perm -u+x | head -1)" "$HOME/.local/bin/$n"
+          done
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: cd core && TWIN_REQUIRE_ATUIN=1 tests/history-selfhosted.sh
+
+  tui:
+    name: terminal app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cd linux && cargo test --locked
+      - run: cd linux && cargo clippy --locked --all-targets -- -D warnings
+
+  mac:
+    name: Mac app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cd mac && ./build.sh
+      - name: Check the bundle
+        run: |
+          set -euo pipefail
+          app=mac/build/Twin.app
+          codesign --verify --strict --verbose=2 "$app"
+          test -x "$app/Contents/MacOS/Twin" && test -x "$app/Contents/MacOS/twin-cli"
+          test -s "$app/Contents/Resources/Twin.icns"
+          plist=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+          cli=$("$app/Contents/MacOS/twin-cli" --version | awk '{print $2}')
+          echo "app $plist, cli $cli"; test "$plist" = "$cli"
+      - name: Zip the app for testing
+        run: cd mac/build && ditto -c -k --keepParent Twin.app ../../Twin-macos-ci.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Twin-macos-ci
+          path: Twin-macos-ci.zip
+          retention-days: 14
+
+  homebrew:
+    name: Homebrew formula
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and test the formula from this commit
+        run: |
+          set -euo pipefail
+          git archive --format=tar.gz --prefix=twin-ci/ -o "$RUNNER_TEMP/twin-src.tar.gz" HEAD
+          sha=$(shasum -a 256 "$RUNNER_TEMP/twin-src.tar.gz" | cut -d' ' -f1)
+          brew tap-new --no-git local/twinci
+          formula="$(brew --repository)/Library/Taps/local/homebrew-twinci/Formula/twin.rb"
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' core/Cargo.toml)
+          URL="file://$RUNNER_TEMP/twin-src.tar.gz" SHA="$sha" VERSION="$version" perl -pe '
+            s{^  url .*}{  url "$ENV{URL}"\n  version "$ENV{VERSION}"};
+            s{^  sha256 .*}{  sha256 "$ENV{SHA}"};
+          ' packaging/homebrew/twin.rb > "$formula"
+          cat "$formula" | head -20
+          # No bottle exists, so a plain install builds from source, as it will for users.
+          brew install --verbose local/twinci/twin
+          brew test local/twinci/twin
+          brew audit --strict --formula local/twinci/twin
+
+  arch:
+    name: Arch package (makepkg)
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm --needed git rust namcap openssh rsync
+      - uses: actions/checkout@v7
+      - name: makepkg from this commit
+        run: |
+          set -euo pipefail
+          useradd -m builder
+          ver=$(sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD)
+          mkdir -p /tmp/pkg && cp packaging/arch/PKGBUILD packaging/arch/twin-sync.install /tmp/pkg/
+          git config --global --add safe.directory "$PWD"
+          git archive --format=tar.gz --prefix="twin-$ver/" -o "/tmp/pkg/twin-$ver.tar.gz" HEAD
+          chown -R builder /tmp/pkg
+          cd /tmp/pkg
+          # The checksum in the PKGBUILD is for the tagged tarball; this one is built from the commit.
+          su builder -c "makepkg --skipchecksums --noconfirm"
+          namcap PKGBUILD || true
+          namcap ./*.pkg.tar.zst || true
+          pacman -U --noconfirm ./*.pkg.tar.zst
+          twin --version
+          twin-tui --version
+          test -x /usr/bin/twin-launch
+          test -f /usr/share/applications/twin.desktop
+          test -f /usr/share/icons/hicolor/scalable/apps/twin.svg
+      - name: .SRCINFO matches the PKGBUILD
+        run: |
+          cd packaging/arch
+          chown -R builder .
+          su builder -c "makepkg --printsrcinfo" > /tmp/SRCINFO
+          diff -u .SRCINFO /tmp/SRCINFO
+
+  audit:
+    name: RustSec audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - run: cargo audit --file core/Cargo.lock
+      - run: cargo audit --file linux/Cargo.lock

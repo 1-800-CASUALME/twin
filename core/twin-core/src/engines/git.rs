@@ -75,7 +75,7 @@ pub fn sync_repo(repo: &Path, autocommit: bool, host: &str) -> Result<Outcome> {
             return Ok(refused("uncommitted changes (auto-commit is off for this repo)"));
         }
         g(repo, &["add", "-A"])?;
-        g(repo, &["commit", "-qm", &format!("twin: {host} {}", chrono::Local::now().format("%Y-%m-%d %H:%M"))])?;
+        g(repo, &["commit", "-qm", &format!("twin: {host} {}", jiff::ZonedDateTime::now().strftime("%Y-%m-%d %H:%M"))])?;
     }
     if !g_ok(repo, &["rev-parse", "--verify", "-q", "HEAD"]) {
         return Ok(Outcome { action: "clean".into(), msg: "nothing to sync yet".into() });
@@ -106,10 +106,10 @@ pub fn sync_repo(repo: &Path, autocommit: bool, host: &str) -> Result<Outcome> {
             let rb = run("git", &["rebase", "-q", &format!("origin/{}", st.branch)], Some(repo))?;
             if rb.status != 0 {
                 let _ = run("git", &["rebase", "--abort"], Some(repo));
-                return Ok(refused(&format!("diverged ({a} local, {b} remote) and rebase conflicts; resolve by hand")));
+                return Ok(refused(&format!("diverged ({a} commits here, {b} from the other machine) and the rebase conflicts; resolve by hand")));
             }
             g(repo, &["push", "-q", "origin", &st.branch])?;
-            Ok(Outcome { action: "rebased-and-pushed".into(), msg: format!("{a} local rebased onto {b} remote") })
+            Ok(Outcome { action: "rebased-and-pushed".into(), msg: format!("{a} commits here rebased onto {b} from the other machine") })
         }
     }
 }

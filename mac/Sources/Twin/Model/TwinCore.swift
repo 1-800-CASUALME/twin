@@ -43,9 +43,20 @@ enum TwinCore {
         return candidates[0]
     }
 
+    /// A Homebrew install runs from a versioned Cellar folder that `brew upgrade` removes; the
+    /// `opt` link always points at the current version, so link to that instead.
+    static func stablePath(_ url: URL) -> URL {
+        let p = url.path
+        guard let r = p.range(of: "/Cellar/twin/") else { return url }
+        let rest = p[r.upperBound...]
+        guard let slash = rest.firstIndex(of: "/") else { return url }
+        let stable = String(p[..<r.lowerBound]) + "/opt/twin" + String(rest[slash...])
+        return FileManager.default.isExecutableFile(atPath: stable) ? URL(fileURLWithPath: stable) : url
+    }
+
     /// Make `twin` reachable from SSH login shells on this Mac by linking it into ~/.local/bin.
     static func ensureUserSymlink() {
-        let bin = binaryURL()
+        let bin = stablePath(binaryURL())
         let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin")
         let link = dir.appendingPathComponent("twin")
         guard bin.path != link.path, FileManager.default.isExecutableFile(atPath: bin.path) else { return }

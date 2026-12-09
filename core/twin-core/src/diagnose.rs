@@ -8,10 +8,24 @@ use serde::{Deserialize, Serialize};
 pub struct CheckResult {
     pub id: String,
     pub name: String,
+    /// "local" (this machine), "peer" (the other machine) or "pair" (the link between them).
+    /// These are protocol ids; show them with [`side_label`].
     pub side: String,
     pub state: State,
     pub msg: String,
     pub fixable: bool,
+    /// SF Symbol name, as `item` events carry one. Older peers omit it.
+    #[serde(default)]
+    pub icon: String,
+}
+
+/// The one set of words both apps use for a check's side.
+pub fn side_label(side: &str) -> &'static str {
+    match side {
+        "local" => "This machine",
+        "peer" => "Other machine",
+        _ => "Link",
+    }
 }
 
 pub struct CheckDef {
@@ -31,14 +45,29 @@ pub const CHECKS: &[CheckDef] = &[
     CheckDef { id: "atuin", name: "atuin", icon: "clock.arrow.circlepath", brew: Some("atuin"), pacman: Some("atuin") },
     CheckDef { id: "chezmoi", name: "chezmoi", icon: "doc.text", brew: Some("chezmoi"), pacman: Some("chezmoi") },
     CheckDef { id: "tmux-resurrect", name: "tmux layouts", icon: "rectangle.split.2x2", brew: None, pacman: None },
-    CheckDef { id: "atuin-server", name: "atuin server", icon: "server.rack", brew: None, pacman: None },
+    CheckDef { id: "atuin-server", name: "atuin server", icon: "server.rack", brew: None, pacman: Some("atuin-server") },
     CheckDef { id: "claude", name: "Claude Code", icon: "sparkles", brew: None, pacman: None },
     CheckDef { id: "disk", name: "Disk space", icon: "internaldrive", brew: None, pacman: None },
     CheckDef { id: "conflicts", name: "Conflicts", icon: "exclamationmark.triangle", brew: None, pacman: None },
+    CheckDef { id: "twin", name: "Twin", icon: "arrow.triangle.2.circlepath", brew: None, pacman: None },
 ];
 
 fn def(id: &str) -> Option<&'static CheckDef> {
     CHECKS.iter().find(|c| c.id == id)
+}
+
+/// A check result with its name and icon taken from [`CHECKS`].
+fn check(id: &str, side: &str, state: State, msg: impl Into<String>, fixable: bool) -> CheckResult {
+    let d = def(id);
+    CheckResult {
+        id: id.into(),
+        name: d.map(|d| d.name).unwrap_or(id).into(),
+        side: side.into(),
+        state,
+        msg: msg.into(),
+        fixable,
+        icon: d.map(|d| d.icon).unwrap_or("questionmark.circle").into(),
+    }
 }
 
 /// Tools without which nothing can sync. Everything else is a warning, not a blocker.
@@ -46,14 +75,8 @@ const REQUIRED: &[&str] = &["ssh", "rsync", "git"];
 
 fn tool(id: &str, side: &str, ok: bool, version: String) -> CheckResult {
     let d = def(id).unwrap();
-    CheckResult {
-        id: id.into(),
-        name: d.name.into(),
-        side: side.into(),
-        state: if ok { State::Ok } else if REQUIRED.contains(&id) { State::Fail } else { State::Warn },
-        msg: if ok { version } else { "not installed".into() },
-        fixable: !ok && (d.brew.is_some() || d.pacman.is_some()),
-    }
+    let state = if ok { State::Ok } else if REQUIRED.contains(&id) { State::Fail } else { State::Warn };
+    check(id, side, state, if ok { version } else { "not installed".into() }, !ok && (d.brew.is_some() || d.pacman.is_some()))
 }
 
 fn version_of(program: &str, flag: &str) -> String {
@@ -85,67 +108,37 @@ pub fn run_local(emitter: &dyn Emitter) -> Vec<CheckResult> {
         emit_push(&mut out, emitter, r);
     }
     let listening = sshd_listening();
-    emit_push(&mut out, emitter, CheckResult {
-        id: "ssh".into(),
-        name: "SSH".into(),
-        side: side.into(),
-        state: if listening { State::Ok } else { State::Fail },
-        msg: if listening {
-            "sshd listening on port 22".into()
-        } else if cfg!(target_os = "macos") {
-            "Remote Login is off: System Settings > General > Sharing > Remote Login".into()
-        } else {
-            "sshd not running: sudo systemctl enable --now sshd".into()
-        },
-        fixable: !listening,
-    });
+    let ssh_msg = if listening {
+        "sshd listening on port 22"
+    } else if cfg!(target_os = "macos") {
+        "Remote Login is off: System Settings > General > Sharing > Remote Login"
+    } else {
+        "sshd not running: sudo systemctl enable --now sshd"
+    };
+    emit_push(&mut out, emitter, check("ssh", side, if listening { State::Ok } else { State::Fail }, ssh_msg, !listening));
     let rs = crate::engines::terminal::resurrect_dir().is_some();
-    emit_push(&mut out, emitter, CheckResult {
-        id: "tmux-resurrect".into(),
-        name: "tmux layouts".into(),
-        side: side.into(),
-        state: if rs { State::Ok } else { State::Warn },
-        msg: if rs { "tmux-resurrect saves found".into() } else { "tmux-resurrect not set up (optional)".into() },
-        fixable: false,
-    });
+    let rs_msg = if rs { "tmux-resurrect saves found" } else { "tmux-resurrect not set up (optional)" };
+    emit_push(&mut out, emitter, check("tmux-resurrect", side, if rs { State::Ok } else { State::Warn }, rs_msg, false));
     if cfg!(target_os = "linux") {
-        let active = cmd::run("systemctl", &["--user", "is-active", "atuin-server.service"], None).map(|o| o.status == 0).unwrap_or(false);
-        emit_push(&mut out, emitter, CheckResult {
-            id: "atuin-server".into(),
-            name: "atuin server".into(),
-            side: side.into(),
-            state: if active { State::Ok } else { State::Warn },
-            msg: if active { "running".into() } else { "not running yet (History sync sets it up)".into() },
-            fixable: false,
-        });
+        // This machine is the hub, so it hosts the history server when it can.
+        let (state, msg, fixable) = if crate::engines::history::server_listening() {
+            (State::Ok, format!("listening on port {}", crate::engines::history::port()), false)
+        } else if crate::engines::history::server_command().is_some() {
+            (State::Warn, "installed; History sync starts it".to_string(), false)
+        } else {
+            (State::Warn, "not installed, so History uses atuin's hosted sync (optional)".to_string(), true)
+        };
+        emit_push(&mut out, emitter, check("atuin-server", side, state, msg, fixable));
     }
     let cl = which("claude") && crate::paths::claude_projects_dir().is_dir();
-    emit_push(&mut out, emitter, CheckResult {
-        id: "claude".into(),
-        name: "Claude Code".into(),
-        side: side.into(),
-        state: if cl { State::Ok } else { State::Warn },
-        msg: if cl { version_of("claude", "--version") } else { "claude not found or no ~/.claude/projects".into() },
-        fixable: false,
-    });
+    let cl_msg = if cl { version_of("claude", "--version") } else { "claude not found or no ~/.claude/projects".into() };
+    emit_push(&mut out, emitter, check("claude", side, if cl { State::Ok } else { State::Warn }, cl_msg, false));
     let free = free_bytes(&crate::paths::home());
-    emit_push(&mut out, emitter, CheckResult {
-        id: "disk".into(),
-        name: "Disk space".into(),
-        side: side.into(),
-        state: if free > 5 * 1024 * 1024 * 1024 { State::Ok } else { State::Warn },
-        msg: format!("{} free", human(free)),
-        fixable: false,
-    });
+    let disk_state = if free > 5 * 1024 * 1024 * 1024 { State::Ok } else { State::Warn };
+    emit_push(&mut out, emitter, check("disk", side, disk_state, format!("{} free", human(free)), false));
     let n = count_conflicts();
-    emit_push(&mut out, emitter, CheckResult {
-        id: "conflicts".into(),
-        name: "Conflicts".into(),
-        side: side.into(),
-        state: if n == 0 { State::Ok } else { State::Warn },
-        msg: if n == 0 { "none".into() } else { format!("{n} .twin-conflict files") },
-        fixable: false,
-    });
+    let conflicts_msg = if n == 0 { "none".to_string() } else { format!("{n} .twin-conflict files") };
+    emit_push(&mut out, emitter, check("conflicts", side, if n == 0 { State::Ok } else { State::Warn }, conflicts_msg, false));
     out
 }
 
@@ -155,56 +148,40 @@ pub fn run_all(cfg: &Config, emitter: &dyn Emitter) -> Result<Vec<CheckResult>> 
         Ok(peer) => {
             let reach = peer.reachable();
             let peer_is_mac = cfg.peer.as_ref().map(|p| p.os == "macos").unwrap_or(false);
-            emit_push(&mut all, emitter, CheckResult {
-                id: "ssh".into(),
-                name: "SSH".into(),
-                side: "pair".into(),
-                state: if reach { State::Ok } else { State::Fail },
-                msg: if reach {
-                    format!("connected to {}", peer.name)
-                } else if peer_is_mac {
-                    format!("cannot reach {}: on the Mac turn on System Settings > General > Sharing > Remote Login, then check again", peer.name)
-                } else {
-                    format!("cannot reach {}: on it run  sudo systemctl enable --now sshd  and check again", peer.name)
-                },
-                fixable: false,
-            });
+            let msg = if reach {
+                format!("connected to {}", peer.name)
+            } else if peer_is_mac {
+                format!("cannot reach {}: on the Mac turn on System Settings > General > Sharing > Remote Login, then check again", peer.name)
+            } else {
+                format!("cannot reach {}: on it run  sudo systemctl enable --now sshd  and check again", peer.name)
+            };
+            emit_push(&mut all, emitter, check("ssh", "pair", if reach { State::Ok } else { State::Fail }, msg, false));
             if reach {
                 match peer.twin_json::<Event>(&["diagnose", "--local"]) {
                     Ok(evs) => {
                         for ev in evs {
                             if let Event::Check(mut c) = ev {
                                 c.side = "peer".into();
+                                if c.icon.is_empty() {
+                                    c.icon = check(&c.id, "peer", State::Ok, "", false).icon;
+                                }
                                 emit_push(&mut all, emitter, c);
                             }
                         }
                     }
                     Err(e) => {
                         let missing = e.to_string().contains("not found") || e.to_string().contains("command not found");
-                        emit_push(&mut all, emitter, CheckResult {
-                            id: "twin".into(),
-                            name: "Twin on peer".into(),
-                            side: "peer".into(),
-                            state: State::Fail,
-                            msg: if missing {
-                                format!("twin is not on {}'s PATH for SSH sessions: install Twin there (it links ~/.local/bin/twin)", peer.name)
-                            } else {
-                                format!("could not run twin on {}: {}", peer.name, e)
-                            },
-                            fixable: false,
-                        })
+                        let msg = if missing {
+                            format!("twin is not on {}'s PATH for SSH sessions: install Twin there (it links ~/.local/bin/twin)", peer.name)
+                        } else {
+                            format!("could not run twin on {}: {}", peer.name, e)
+                        };
+                        emit_push(&mut all, emitter, check("twin", "peer", State::Fail, msg, false))
                     }
                 }
             }
         }
-        Err(_) => emit_push(&mut all, emitter, CheckResult {
-            id: "ssh".into(),
-            name: "SSH".into(),
-            side: "pair".into(),
-            state: State::Fail,
-            msg: "not paired".into(),
-            fixable: false,
-        }),
+        Err(_) => emit_push(&mut all, emitter, check("ssh", "pair", State::Fail, "not paired", false)),
     }
     Ok(all)
 }
@@ -308,6 +285,28 @@ mod tests {
         assert_eq!(human(512), "512 B");
         assert_eq!(human(1536), "1.5 KB");
         assert_eq!(human(1_600_000_000), "1.5 GB");
+    }
+    #[test]
+    fn every_check_carries_its_icon() {
+        for c in run_local(&crate::event::NullEmitter) {
+            assert!(!c.icon.is_empty() && c.icon != "questionmark.circle", "{} has no icon", c.id);
+        }
+        assert_eq!(check("twin", "peer", State::Fail, "x", false).icon, "arrow.triangle.2.circlepath");
+    }
+    #[test]
+    fn check_events_from_older_peers_still_parse() {
+        let old = r#"{"id":"git","name":"Git","side":"local","state":"ok","msg":"git 2","fixable":false}"#;
+        let c: CheckResult = serde_json::from_str(old).unwrap();
+        assert_eq!(c.icon, "");
+    }
+    #[test]
+    fn side_labels_never_say_peer() {
+        for side in ["local", "peer", "pair"] {
+            assert!(!side_label(side).to_lowercase().contains("peer"));
+        }
+        assert_eq!(side_label("local"), "This machine");
+        assert_eq!(side_label("peer"), "Other machine");
+        assert_eq!(side_label("pair"), "Link");
     }
     #[test]
     fn local_run_reports_every_phase1_check() {

@@ -3,7 +3,8 @@ mod icons;
 mod ui;
 
 use anyhow::Result;
-use app::{App, Step};
+use app::{App, Hit, Step};
+use ratatui::crossterm;
 use crossterm::event::{self, Event as CEvent, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind};
 use std::time::Duration;
 
@@ -70,7 +71,10 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<()> {
                 }
                 match (k.code, k.modifiers) {
                     (KeyCode::Char('q'), _) | (KeyCode::Char('c'), KeyModifiers::CONTROL) => app.quit = true,
-                    (KeyCode::Esc, _) => app.error = None,
+                    (KeyCode::Esc, _) => {
+                        app.error = None;
+                        app.notice = None;
+                    }
                     (KeyCode::Enter, _) => app.primary(),
                     (KeyCode::Char('b'), _) | (KeyCode::Left, _) => app.back(),
                     (KeyCode::Char('c'), _) | (KeyCode::Right, _) => app.next(),
@@ -118,42 +122,38 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<()> {
             }
             CEvent::Mouse(m) => {
                 if let MouseEventKind::Down(MouseButton::Left) = m.kind {
-                    // Left column: click a completed step to jump back to it.
-                    if m.column < 22 {
-                        let idx = (m.row as usize).saturating_sub(2);
-                        if let Some(s) = Step::ALL.get(idx) {
-                            if *s <= app.step && !app.busy {
-                                app.step = *s;
-                                app.focus = 0;
-                            }
-                        }
-                    } else if app.step == Step::Choose {
-                        // Cards are stacked; each collapsed card is 3 rows starting at row 3.
-                        let mut y = 3u16;
-                        for (i, it) in app.items.iter().enumerate() {
-                            let h = if app.expanded.contains(&it.id) { it.members.len() as u16 + 3 } else { 3 };
-                            if m.row >= y && m.row < y + h {
-                                app.focus = i;
-                                if m.row == y + 1 {
-                                    app.toggle_item(i);
-                                } else if m.row > y + 1 {
-                                    let mi = (m.row - y - 2) as usize;
-                                    if let Some(mem) = it.members.get(mi) {
-                                        let (a, b) = (it.id.clone(), mem.id.clone());
-                                        app.toggle_member(&a, &b);
-                                    }
+                    if app.code.is_some() {
+                        continue;
+                    }
+                    match app.hit(m.column, m.row) {
+                        // Click a step you have already reached to jump back to it.
+                        Some(Hit::Step(i)) => {
+                            if let Some(s) = Step::ALL.get(i) {
+                                if *s <= app.step && !app.busy {
+                                    app.step = *s;
+                                    app.focus = 0;
                                 }
-                                break;
                             }
-                            y += h;
                         }
-                    } else if app.step == Step::Connect && !app.peers.is_empty() {
-                        let idx = ((m.row as usize).saturating_sub(10)) / 3;
-                        if idx < app.peers.len() {
-                            app.pair(idx);
+                        Some(Hit::Peer(i)) if !app.busy => {
+                            app.focus = i;
+                            app.pair(i);
                         }
-                    } else {
-                        app.primary();
+                        Some(Hit::Item(i)) => {
+                            app.focus = i;
+                            app.toggle_item(i);
+                        }
+                        Some(Hit::Member(i, mi)) => {
+                            app.focus = i;
+                            if let Some(it) = app.items.get(i) {
+                                if let Some(mem) = it.members.get(mi) {
+                                    let (a, b) = (it.id.clone(), mem.id.clone());
+                                    app.toggle_member(&a, &b);
+                                }
+                            }
+                        }
+                        Some(Hit::Primary) => app.primary(),
+                        _ => {}
                     }
                 }
             }

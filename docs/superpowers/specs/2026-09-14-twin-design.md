@@ -1,7 +1,7 @@
 # Twin — design spec
 
 Date: 2026-09-14
-Status: implemented 2026-09-14 (phases 1–4)
+Status: implemented 2026-09-14 (phases 1–4). v0.2 changes are noted inline as "v0.2:".
 
 ## 1. What Twin is
 
@@ -67,7 +67,7 @@ Event stream (one JSON object per line)
 {"ev":"step","id":"claude","state":"running","msg":"comparing 1,204 files"}
 {"ev":"progress","id":"claude","done":812,"total":1204,"bytes":533000000}
 {"ev":"step","id":"claude","state":"ok","msg":"42 sessions to Linux, 3 to Mac"}
-{"ev":"conflict","id":"folders","path":"Sanada/notes.md","kept":"both"}
+{"ev":"conflict","id":"folders","path":"Notes/todo.md","kept":"both"}
 {"ev":"done","ok":true}
 ```
 
@@ -92,6 +92,9 @@ and calls it with `Process`, parsing the NDJSON stream into
 `@Observable` state.
 
 Distribution: notarized DMG on GitHub Releases plus a Homebrew cask tap.
+v0.2: the DMG is ad-hoc signed, not notarized (no Developer ID), so Homebrew gets a formula in
+1-800-CASUALME/homebrew-tap that builds the app from source instead of a cask
+(`packaging/homebrew/twin.rb`).
 
 ### 2.3 Omarchy app (`linux/`)
 
@@ -106,6 +109,9 @@ Install: `install.sh` downloads the release binary to `~/.local/bin`,
 writes a `.desktop` entry with `Terminal=true`, and adds a Hyprland
 `windowrule = float, class:^(twin)$` so it opens floating like Omarchy's
 own tools. Later: an AUR package.
+v0.2: `twin-launch` opens the TUI with the window class `TUI.float`, which Omarchy floats on its
+own, so no Hyprland rules are written (current Omarchy configures Hyprland in Lua). The AUR
+package is `twin-sync` (`packaging/arch/`).
 
 ## 3. The six screens
 
@@ -232,6 +238,11 @@ never deletes user data without leaving a conflict copy.
   port 8888. Distro builds sometimes omit the server subcommand; Twin
   detects that and falls back to the hosted `api.atuin.sh`, which is
   still end-to-end encrypted, and says so on the History card.
+- v0.2: atuin 18 ships the server as a separate `atuin-server` binary (Arch:
+  the `atuin-server` package); Twin runs whichever form exists. Registration
+  is open only while Twin creates its account. Config goes where atuin reads
+  it (`~/.atuin` if present, else `~/.config/atuin`), with Twin's keys at the
+  top of the file.
 - Twin registers the account on first sync and copies the encryption key
   to the peer over SSH. Sync item just runs `atuin sync` on both sides;
   when the desktop is off, the laptop queues and catches up later.
@@ -249,8 +260,8 @@ never deletes user data without leaving a conflict copy.
 
 ### 5.6 Folders
 
-- Non-repo folders the user adds. Seeded with `~/Sanada` and
-  `~/NabdaTech`. rsync both ways, newest wins, loser kept as a
+- Non-repo folders the user lists under `folders` in
+  `~/.twin/config.toml` (no defaults). rsync both ways, newest wins, loser kept as a
   `.twin-conflict-*` copy. Default ignore list: `node_modules`, `.venv`,
   `target`, `dist`, `.next`, `__pycache__`, `.DS_Store`.
 - Never allowed to contain a `.git` directory. If one is found, the folder
