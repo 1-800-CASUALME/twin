@@ -140,13 +140,19 @@ Every command prints one JSON object per line, so the apps and your own scripts 
 
 ## Free and Pro
 
-*This is a proposal, not something you can buy. Twin 0.2 has no accounts, licence checks or
-payments, and everything in this README stays free.*
+- **Free, MIT:** everything above, for two machines, including scheduled sync. Nothing that is
+  free today moves behind a payment.
+- **Twin Pro, a one-time licence** (planned at $29, or in a $59 bundle with my other apps):
+  three or more machines, and AI help with sync conflicts. Neither is built yet.
+- **Later, maybe monthly:** things that need a server: sync away from home through a relay with
+  no VPN to set up, and a hosted history server.
 
-- **Free:** everything above, for two machines.
-- **Pro (proposed):** three or more machines; sync away from home through a relay, with no VPN
-  to set up; a hosted history server; and AI help with sync conflicts. It would be sold through
-  [Polar](https://polar.sh).
+The licence screen is in **Twin › Settings…** (⌘,) on the Mac: paste a key, buy one, restore it,
+or free this Mac. A key works on up to three Macs. It comes from
+[ProKit](https://github.com/1-800-CASUALME/pro-kit), vendored in `vendor/pro-kit`, which checks
+keys with [Polar](https://polar.sh). Polar gets the key, this Mac's name and the Twin and macOS
+versions, nothing else. The Linux app has no licence screen. The Polar ids live in
+`mac/Sources/TwinPro/ProConfig+Twin.swift`, and `cd mac && swift test` checks them.
 
 ## Repository
 
@@ -157,6 +163,7 @@ linux/       terminal app (ratatui) and twin-launch
 design/      DESIGN.md's tokens, and the icon (design/icon.py draws it)
 packaging/   the Homebrew formula and the AUR PKGBUILD
 docs/        design spec and implementation plans
+vendor/      ProKit (licence keys), vendored with git subtree
 ```
 
 [DESIGN.md](DESIGN.md) describes how both apps look and behave. Read it before changing either.
@@ -169,6 +176,7 @@ cargo test --workspace           # unit tests
 tests/two-homes.sh               # Claude and Git engines, two fake homes on one machine
 tests/history-selfhosted.sh      # self-hosted history end to end (needs atuin and atuin-server)
 cd ../linux && cargo test        # the terminal app, rendered to a test backend
+cd ../mac && swift test          # Twin Pro: the licence config and what it unlocks
 ```
 
 CI runs all of these, builds Twin.app, builds and tests the Homebrew formula, builds the Arch
