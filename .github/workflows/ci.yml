@@ -67,6 +67,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - run: cd mac && ./build.sh
+      - name: Twin Pro tests
+        run: cd mac && swift test
       - name: Check the bundle
         run: |
           set -euo pipefail
