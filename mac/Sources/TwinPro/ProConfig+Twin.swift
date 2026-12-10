@@ -9,13 +9,13 @@ import Foundation
 // ============================================================================================
 enum PolarIDs {
     /// Catalog › Benefits › the Twin "License Keys" benefit (prefix TWIN). A UUID.
-    static let benefit = "00000000-0000-0000-0000-000000000000" // PLACEHOLDER
+    static let benefit = "5502a2e9-b957-470a-8d03-883023a7ce43"
     /// Catalog › Products › Twin Pro, $29 one-time.
-    static let product = "PLACEHOLDER-twin-product-id"
+    static let product = "a5443317-9f72-40a9-adce-d388e057bfee"
     /// Catalog › Products › the $59 bundle, which carries all four apps' benefits.
-    static let bundleProduct = "PLACEHOLDER-bundle-product-id"
+    static let bundleProduct = "cc5fbdad-4562-488b-8f8b-2fee706bf9fa"
     /// Catalog › Checkout Links › the link for the Twin Pro product.
-    static let checkoutURL = "https://sandbox.polar.sh/wagtai" // PLACEHOLDER
+    static let checkoutURL = "https://sandbox-api.polar.sh/v1/checkout-links/polar_cl_MSjAr1TOslostyeEDRVBIED5Y70qFEl39f6k71gSuQZ/redirect"
 }
 
 /// What the one-time Twin Pro licence unlocks, from the README's Free and Pro proposal.
